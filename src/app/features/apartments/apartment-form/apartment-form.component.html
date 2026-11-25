@@ -49,8 +49,6 @@
                   <option value="Apartment">Apartamento</option>
                   <option value="House">Casa</option>
                   <option value="Commercial">Local comercial</option>
-                  <option value="Parking">Parqueadero</option>
-                  <option value="Storage">Depósito</option>
                 </select>
                 @if (form.controls.type.invalid && form.controls.type.touched) {
                   <div class="invalid-feedback">
@@ -84,6 +82,156 @@
                 rows="3"
               ></textarea>
               <small class="form-hint">JSON de atributos adicionales (opcional).</small>
+            </div>
+
+            <hr class="my-4" />
+            <h4 class="mb-1">Anexos</h4>
+            <p class="text-secondary small mb-3">
+              Vehículos, parqueaderos y depósitos del apartamento. Se pueden repetir entre apartamentos y
+              sirven para buscarlo desde el listado. Máximo {{ annexMaxItems }} por lista.
+            </p>
+
+            <div class="mb-4" formArrayName="vehicles">
+              <div class="d-flex align-items-center justify-content-between mb-2">
+                <label class="form-label mb-0">Vehículos</label>
+                <button
+                  type="button"
+                  class="btn btn-sm btn-outline-primary"
+                  (click)="addVehicle()"
+                  [disabled]="form.controls.vehicles.length >= annexMaxItems"
+                >
+                  <tabler-icon name="plus" class="me-1" />
+                  Agregar vehículo
+                </button>
+              </div>
+              @for (vehicle of form.controls.vehicles.controls; track vehicle; let i = $index) {
+                <div class="row g-2 mb-2" [formGroupName]="i">
+                  <div class="col-5 col-md-4">
+                    <input
+                      type="text"
+                      class="form-control"
+                      placeholder="Placa"
+                      aria-label="Placa"
+                      formControlName="plate"
+                      [class.is-invalid]="vehicle.controls.plate.invalid && vehicle.controls.plate.touched"
+                    />
+                    @if (vehicle.controls.plate.invalid && vehicle.controls.plate.touched) {
+                      <div class="invalid-feedback">
+                        @if (vehicle.controls.plate.errors?.['server']) {
+                          {{ vehicle.controls.plate.errors?.['server'] }}
+                        } @else if (vehicle.controls.plate.errors?.['required']) {
+                          La placa es obligatoria.
+                        } @else if (vehicle.controls.plate.errors?.['maxlength']) {
+                          Máximo {{ annexPlateMaxLength }} caracteres.
+                        } @else if (vehicle.controls.plate.errors?.['pattern']) {
+                          No puede contener «|».
+                        }
+                      </div>
+                    }
+                  </div>
+                  <div class="col">
+                    <input
+                      type="text"
+                      class="form-control"
+                      placeholder="Modelo (opcional)"
+                      aria-label="Modelo"
+                      formControlName="model"
+                      [class.is-invalid]="vehicle.controls.model.invalid && vehicle.controls.model.touched"
+                    />
+                    @if (vehicle.controls.model.invalid && vehicle.controls.model.touched) {
+                      <div class="invalid-feedback">
+                        @if (vehicle.controls.model.errors?.['server']) {
+                          {{ vehicle.controls.model.errors?.['server'] }}
+                        } @else if (vehicle.controls.model.errors?.['maxlength']) {
+                          Máximo {{ annexModelMaxLength }} caracteres.
+                        } @else if (vehicle.controls.model.errors?.['pattern']) {
+                          No puede contener «|».
+                        }
+                      </div>
+                    }
+                  </div>
+                  <div class="col-auto">
+                    <button
+                      type="button"
+                      class="btn btn-icon btn-ghost-danger"
+                      aria-label="Quitar vehículo"
+                      (click)="form.controls.vehicles.removeAt(i)"
+                    >
+                      <tabler-icon name="trash" />
+                    </button>
+                  </div>
+                </div>
+              } @empty {
+                <p class="text-secondary small mb-0">Sin vehículos.</p>
+              }
+              @if (form.controls.vehicles.errors?.['server']) {
+                <div class="text-danger small">{{ form.controls.vehicles.errors?.['server'] }}</div>
+              }
+            </div>
+
+            <div class="row">
+              @for (
+                annex of [
+                  { name: 'parkingSpots', list: form.controls.parkingSpots, title: 'Parqueaderos', item: 'parqueadero' },
+                  { name: 'storageUnits', list: form.controls.storageUnits, title: 'Depósitos', item: 'depósito' },
+                ];
+                track annex.name
+              ) {
+                <div class="col-md-6 mb-3" [formArrayName]="annex.name">
+                  <div class="d-flex align-items-center justify-content-between mb-2">
+                    <label class="form-label mb-0">{{ annex.title }}</label>
+                    <button
+                      type="button"
+                      class="btn btn-sm btn-outline-primary"
+                      (click)="addLabel(annex.list)"
+                      [disabled]="annex.list.length >= annexMaxItems"
+                    >
+                      <tabler-icon name="plus" class="me-1" />
+                      Agregar {{ annex.item }}
+                    </button>
+                  </div>
+                  @for (label of annex.list.controls; track label; let i = $index) {
+                    <div class="d-flex gap-2 mb-2">
+                      <div class="flex-grow-1">
+                        <input
+                          type="text"
+                          class="form-control"
+                          [placeholder]="'Número de ' + annex.item"
+                          [attr.aria-label]="'Número de ' + annex.item"
+                          [formControlName]="i"
+                          [class.is-invalid]="label.invalid && label.touched"
+                        />
+                        @if (label.invalid && label.touched) {
+                          <div class="invalid-feedback">
+                            @if (label.errors?.['server']) {
+                              {{ label.errors?.['server'] }}
+                            } @else if (label.errors?.['required']) {
+                              El número es obligatorio.
+                            } @else if (label.errors?.['maxlength']) {
+                              Máximo {{ annexLabelMaxLength }} caracteres.
+                            } @else if (label.errors?.['pattern']) {
+                              No puede contener «|».
+                            }
+                          </div>
+                        }
+                      </div>
+                      <button
+                        type="button"
+                        class="btn btn-icon btn-ghost-danger"
+                        [attr.aria-label]="'Quitar ' + annex.item"
+                        (click)="annex.list.removeAt(i)"
+                      >
+                        <tabler-icon name="trash" />
+                      </button>
+                    </div>
+                  } @empty {
+                    <p class="text-secondary small mb-0">Sin {{ annex.title.toLowerCase() }}.</p>
+                  }
+                  @if (annex.list.errors?.['server']) {
+                    <div class="text-danger small">{{ annex.list.errors?.['server'] }}</div>
+                  }
+                </div>
+              }
             </div>
 
             @if (error()) {

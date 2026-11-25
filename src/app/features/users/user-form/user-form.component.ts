@@ -1,5 +1,13 @@
 import { ChangeDetectionStrategy, Component, computed, inject, OnInit, signal } from '@angular/core';
-import { FormControl, FormGroup, ReactiveFormsModule, Validators } from '@angular/forms';
+import {
+  AbstractControl,
+  FormArray,
+  FormControl,
+  FormGroup,
+  ReactiveFormsModule,
+  ValidationErrors,
+  Validators,
+} from '@angular/forms';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { HttpErrorResponse } from '@angular/common/http';
 import { catchError, finalize, forkJoin, map, Observable, of, switchMap } from 'rxjs';
@@ -15,6 +23,10 @@ import { PERMISSION_USERS_EDIT } from '../../../core/auth/permissions';
 import { UsersService } from '../data-access/users.service';
 import { UserPasswordModalComponent } from '../user-password-modal/user-password-modal.component';
 import {
+  ADDITIONAL_CONTACTS_MAX,
+  DOCUMENT_NUMBER_MAX_LENGTH,
+  DOCUMENT_TYPE_LABELS,
+  DocumentType,
   UserMembershipRow,
   UserRequestRow,
   UserResidencyRow,
@@ -44,6 +56,15 @@ import {
   RequestStatus,
   RequestType,
 } from '../../requests/data-access/request.models';
+
+const E164 = /^\+[1-9]\d{6,14}$/;
+
+/** The API takes document type and number together or not at all. */
+function documentPair(group: AbstractControl): ValidationErrors | null {
+  const type = group.get('documentType')?.value;
+  const number = (group.get('documentNumber')?.value ?? '').trim();
+  return !!type === !!number ? null : { documentIncomplete: true };
+}
 
 /** Create or edit a user. Mode is resolved from the presence of `:id` in the route. */
 @Component({
@@ -79,7 +100,7 @@ export class UserFormComponent implements OnInit {
     /** Immutable after creation — disabled in edit mode. */
     phone: new FormControl('', {
       nonNullable: true,
-      validators: [Validators.required, Validators.pattern(/^\+[1-9]\d{6,14}$/)],
+      validators: [Validators.required, Validators.pattern(E164)],
     }),
     firstName: new FormControl('', {
       nonNullable: true,
@@ -104,7 +125,20 @@ export class UserFormComponent implements OnInit {
         Validators.pattern(/(?=.*[A-Z])(?=.*[a-z])(?=.*[0-9])/),
       ],
     }),
-  });
+    // Edit mode only — `POST /users` takes none of these (API ADR-0029 §3).
+    documentType: new FormControl<DocumentType | ''>('', { nonNullable: true }),
+    documentNumber: new FormControl('', {
+      nonNullable: true,
+      validators: [Validators.maxLength(DOCUMENT_NUMBER_MAX_LENGTH)],
+    }),
+    additionalEmails: new FormArray<FormControl<string>>([]),
+    additionalPhones: new FormArray<FormControl<string>>([]),
+  }, { validators: documentPair });
+
+  readonly documentTypeLabels = DOCUMENT_TYPE_LABELS;
+  readonly documentTypes = Object.keys(DOCUMENT_TYPE_LABELS) as DocumentType[];
+  readonly contactsMax = ADDITIONAL_CONTACTS_MAX;
+  readonly documentNumberMaxLength = DOCUMENT_NUMBER_MAX_LENGTH;
 
   readonly loading = signal(false);
   readonly saving = signal(false);
@@ -258,6 +292,21 @@ export class UserFormComponent implements OnInit {
       });
   };
 
+  addEmail(value = ''): void {
+    this.form.controls.additionalEmails.push(
+      new FormControl(value, { nonNullable: true, validators: [Validators.required, Validators.email] }),
+    );
+  }
+
+  addPhone(value = ''): void {
+    this.form.controls.additionalPhones.push(
+      new FormControl(value, {
+        nonNullable: true,
+        validators: [Validators.required, Validators.pattern(E164)],
+      }),
+    );
+  }
+
   ngOnInit(): void {
     if (this.mode === 'edit') {
       this.form.controls.phone.disable();
@@ -299,6 +348,10 @@ export class UserFormComponent implements OnInit {
           lastName: raw.lastName.trim(),
           email: raw.email.trim() || null,
           preferredLanguage: '',
+          documentType: raw.documentType || null,
+          documentNumber: raw.documentNumber.trim() || null,
+          additionalEmails: raw.additionalEmails.map((e) => e.trim()),
+          additionalPhones: raw.additionalPhones.map((p) => p.trim()),
         })
         .pipe(finalize(() => this.saving.set(false)))
         .subscribe({
@@ -369,7 +422,11 @@ export class UserFormComponent implements OnInit {
             firstName: user.firstName,
             lastName: user.lastName,
             email: user.email ?? '',
+            documentType: user.documentType ?? '',
+            documentNumber: user.documentNumber ?? '',
           });
+          for (const email of user.additionalEmails ?? []) this.addEmail(email);
+          for (const phone of user.additionalPhones ?? []) this.addPhone(phone);
           this.userStatus.set(user.status);
           this.userPhone.set(user.phone);
         },
@@ -559,6 +616,7 @@ export class UserFormComponent implements OnInit {
         for (const fieldError of problem.errors) {
           const control = this.form.get(this.mapPropertyToControl(fieldError.property));
           control?.setErrors({ server: fieldError.message });
+          control?.markAsTouched();
         }
         this.error.set(problem.detail ?? problem.title ?? 'Revisa los campos marcados.');
         return;
@@ -575,8 +633,13 @@ export class UserFormComponent implements OnInit {
     this.error.set('No se pudo guardar el usuario.');
   }
 
+  /** `AdditionalEmails[0]` → `additionalEmails.0`, the path `FormGroup.get` understands. */
   private mapPropertyToControl(property: string): string {
-    return property.charAt(0).toLowerCase() + property.slice(1);
+    return property
+      .replace(/\[(\d+)\]/g, '.$1')
+      .split('.')
+      .map((part) => part.charAt(0).toLowerCase() + part.slice(1))
+      .join('.');
   }
 
   private toMessage(err: unknown, fallback: string): string {

@@ -114,6 +114,119 @@
               }
             </div>
 
+            @if (mode === 'edit') {
+              <div class="row g-3 mb-3">
+                <div class="col-12 col-md-5">
+                  <label class="form-label" for="user-document-type">Tipo de documento</label>
+                  <select
+                    id="user-document-type"
+                    class="form-select"
+                    formControlName="documentType"
+                    [class.is-invalid]="form.controls.documentType.errors?.['server']"
+                  >
+                    <option value="">Sin documento</option>
+                    @for (type of documentTypes; track type) {
+                      <option [value]="type">{{ documentTypeLabels[type] }}</option>
+                    }
+                  </select>
+                  @if (form.controls.documentType.errors?.['server']) {
+                    <div class="invalid-feedback">{{ form.controls.documentType.errors?.['server'] }}</div>
+                  }
+                </div>
+                <div class="col-12 col-md-7">
+                  <label class="form-label" for="user-document-number">Número de documento</label>
+                  <input
+                    id="user-document-number"
+                    type="text"
+                    class="form-control"
+                    formControlName="documentNumber"
+                    [class.is-invalid]="
+                      (form.controls.documentNumber.invalid || form.errors?.['documentIncomplete']) &&
+                      form.controls.documentNumber.touched
+                    "
+                  />
+                  @if (form.controls.documentNumber.errors?.['server']) {
+                    <div class="invalid-feedback">{{ form.controls.documentNumber.errors?.['server'] }}</div>
+                  } @else if (form.controls.documentNumber.errors?.['maxlength']) {
+                    <div class="invalid-feedback">
+                      El número no puede superar los {{ documentNumberMaxLength }} caracteres.
+                    </div>
+                  } @else if (form.errors?.['documentIncomplete']) {
+                    <div class="invalid-feedback">Indicá el tipo y el número de documento juntos.</div>
+                  }
+                </div>
+              </div>
+
+              <div class="row g-3 mb-3">
+                @for (
+                  contact of [
+                    { name: 'additionalEmails', list: form.controls.additionalEmails, title: 'Emails adicionales', item: 'email', type: 'email', placeholder: 'nombre@dominio.com' },
+                    { name: 'additionalPhones', list: form.controls.additionalPhones, title: 'Celulares adicionales', item: 'celular', type: 'tel', placeholder: '+573001234567' },
+                  ];
+                  track contact.name
+                ) {
+                  <div class="col-12 col-md-6" [formArrayName]="contact.name">
+                    <div class="d-flex align-items-center justify-content-between mb-2">
+                      <label class="form-label mb-0">{{ contact.title }}</label>
+                      <button
+                        type="button"
+                        class="btn btn-sm btn-outline-primary"
+                        (click)="contact.name === 'additionalEmails' ? addEmail() : addPhone()"
+                        [disabled]="contact.list.length >= contactsMax"
+                      >
+                        <tabler-icon name="plus" class="me-1" />
+                        Agregar {{ contact.item }}
+                      </button>
+                    </div>
+                    @for (entry of contact.list.controls; track entry; let i = $index) {
+                      <div class="d-flex gap-2 mb-2">
+                        <div class="flex-grow-1">
+                          <input
+                            class="form-control"
+                            [type]="contact.type"
+                            [placeholder]="contact.placeholder"
+                            [attr.aria-label]="contact.title"
+                            [formControlName]="i"
+                            [class.is-invalid]="entry.invalid && entry.touched"
+                          />
+                          @if (entry.invalid && entry.touched) {
+                            <div class="invalid-feedback">
+                              @if (entry.errors?.['server']) {
+                                {{ entry.errors?.['server'] }}
+                              } @else if (entry.errors?.['required']) {
+                                Completá el {{ contact.item }} o quitalo.
+                              } @else if (entry.errors?.['email']) {
+                                Ingresá un email válido.
+                              } @else if (entry.errors?.['pattern']) {
+                                Formato inválido. Usá E.164, ej. +573001234567.
+                              }
+                            </div>
+                          }
+                        </div>
+                        <button
+                          type="button"
+                          class="btn btn-icon btn-ghost-danger"
+                          [attr.aria-label]="'Quitar ' + contact.item"
+                          (click)="contact.list.removeAt(i)"
+                        >
+                          <tabler-icon name="trash" />
+                        </button>
+                      </div>
+                    } @empty {
+                      <p class="text-secondary small mb-0">Ninguno.</p>
+                    }
+                    @if (contact.list.errors?.['server']) {
+                      <div class="text-danger small">{{ contact.list.errors?.['server'] }}</div>
+                    }
+                  </div>
+                }
+              </div>
+              <p class="form-hint mb-3">
+                Los contactos adicionales son solo informativos: no sirven para iniciar sesión ni para
+                recuperar la contraseña. Máximo {{ contactsMax }} por lista.
+              </p>
+            }
+
             @if (mode === 'create') {
               <div class="mb-3">
                 <label class="form-label required" for="user-password">Contraseña</label>

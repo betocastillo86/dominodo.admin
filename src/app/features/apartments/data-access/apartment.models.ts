@@ -1,4 +1,5 @@
-export type ApartmentType = 'Apartment' | 'House' | 'Commercial' | 'Parking' | 'Storage';
+/** Parking and storage are no longer units but annexes of an apartment (API ADR-0029 §2). */
+export type ApartmentType = 'Apartment' | 'House' | 'Commercial';
 export type ApartmentStatus = 'Occupied' | 'Vacant';
 
 /** Apartment as returned by `GET /apartments` (camelCase, do not rename). */
@@ -20,7 +21,29 @@ export interface ApartmentDetailDto {
   type: ApartmentType;
   status: ApartmentStatus;
   attributes?: string | null;
+  annexes: ApartmentAnnexesDto;
 }
+
+export interface ApartmentVehicleDto {
+  plate: string;
+  model?: string | null;
+}
+
+/** Vehicles, parking spots and storage units of an apartment. Repeats are allowed; nothing is unique. */
+export interface ApartmentAnnexesDto {
+  vehicles: ApartmentVehicleDto[];
+  parkingSpots: string[];
+  storageUnits: string[];
+}
+
+/** Body of `PUT /apartments/{id}/annexes` — a full replace: an empty list clears it. */
+export type UpdateApartmentAnnexesRequest = ApartmentAnnexesDto;
+
+/** Limits enforced by the API (`ApartmentAnnexes`). */
+export const ANNEX_MAX_ITEMS = 10;
+export const ANNEX_PLATE_MAX_LENGTH = 20;
+export const ANNEX_MODEL_MAX_LENGTH = 100;
+export const ANNEX_LABEL_MAX_LENGTH = 20;
 
 export interface CreateApartmentRequest {
   number: string;
@@ -40,8 +63,6 @@ export const APARTMENT_TYPE_LABELS: Record<ApartmentType, string> = {
   Apartment: 'Apartamento',
   House: 'Casa',
   Commercial: 'Local comercial',
-  Parking: 'Parqueadero',
-  Storage: 'Depósito',
 };
 
 export const APARTMENT_STATUS_LABELS: Record<ApartmentStatus, string> = {

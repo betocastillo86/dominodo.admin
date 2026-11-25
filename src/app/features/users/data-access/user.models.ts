@@ -17,6 +17,20 @@ export const USER_STATUS_BADGES: Record<UserStatus, string> = {
   Disabled: 'badge bg-red-lt',
 };
 
+/** Identity document types accepted by the API (`DocumentType` enum, serialized as its name). */
+export type DocumentType = 'CC' | 'CE' | 'NIT' | 'Passport';
+
+export const DOCUMENT_TYPE_LABELS: Record<DocumentType, string> = {
+  CC: 'Cédula de ciudadanía',
+  CE: 'Cédula de extranjería',
+  NIT: 'NIT',
+  Passport: 'Pasaporte',
+};
+
+/** Limits enforced by the API (`AdditionalContacts`, `User`). */
+export const ADDITIONAL_CONTACTS_MAX = 5;
+export const DOCUMENT_NUMBER_MAX_LENGTH = 50;
+
 /** User as returned by GET /users (list item, camelCase — do not rename). */
 export interface UserListItemDto {
   id: string;
@@ -42,6 +56,11 @@ export interface UserDetailDto {
   lastName: string;
   status: UserStatus;
   phoneVerified: boolean;
+  documentType?: DocumentType | null;
+  documentNumber?: string | null;
+  /** Contact data only — never a login nor a password-recovery channel. */
+  additionalEmails: string[];
+  additionalPhones: string[];
 }
 
 export interface RegisterUserRequest {
@@ -58,6 +77,15 @@ export interface UpdateUserRequest {
   /** Editable from the admin panel; null clears the address. */
   email?: string | null;
   preferredLanguage: string;
+  /** Type and number go together or not at all. */
+  documentType?: DocumentType | null;
+  documentNumber?: string | null;
+  /**
+   * Full replace (API ADR-0029 §3): an omitted or empty list clears it, so the form always
+   * sends what it loaded.
+   */
+  additionalEmails: string[];
+  additionalPhones: string[];
 }
 
 /** Body of `PUT /users/{id}/password` — an administrative reset, no current password asked. */

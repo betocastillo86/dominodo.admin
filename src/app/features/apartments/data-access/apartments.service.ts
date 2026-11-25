@@ -8,6 +8,7 @@ import {
   ApartmentDto,
   CreateApartmentRequest,
   ResidentDto,
+  UpdateApartmentAnnexesRequest,
   UpdateApartmentRequest,
 } from './apartment.models';
 
@@ -59,11 +60,19 @@ export class ApartmentsService {
     });
   }
 
-  create(body: CreateApartmentRequest, tenantSlug: string): Observable<void> {
-    return this.http.post<void>(this.base, body, { headers: { 'X-Tenant': tenantSlug } });
+  /** Returns the new apartment's id. */
+  create(body: CreateApartmentRequest, tenantSlug: string): Observable<{ id: string }> {
+    return this.http.post<{ id: string }>(this.base, body, { headers: { 'X-Tenant': tenantSlug } });
   }
 
   update(id: string, body: UpdateApartmentRequest, tenantSlug: string): Observable<void> {
     return this.http.put<void>(`${this.base}/${id}`, body, { headers: { 'X-Tenant': tenantSlug } });
+  }
+
+  /** Replaces vehicles, parking spots and storage units — `PUT /apartments/{id}/annexes`. */
+  updateAnnexes(id: string, body: UpdateApartmentAnnexesRequest, tenantSlug: string): Observable<void> {
+    return this.http.put<void>(`${this.base}/${id}/annexes`, body, {
+      headers: { 'X-Tenant': tenantSlug },
+    });
   }
 }

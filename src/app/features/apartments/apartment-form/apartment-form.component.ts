@@ -1,21 +1,43 @@
 import { ChangeDetectionStrategy, Component, inject, OnInit, signal } from '@angular/core';
-import { FormControl, FormGroup, ReactiveFormsModule, Validators } from '@angular/forms';
+import { FormArray, FormControl, FormGroup, ReactiveFormsModule, Validators } from '@angular/forms';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { HttpErrorResponse } from '@angular/common/http';
-import { finalize } from 'rxjs';
+import { finalize, Observable, of, switchMap } from 'rxjs';
+import { TablerIconComponent } from 'angular-tabler-icons';
 import { PageHeaderComponent } from '../../../shared/ui/page-header/page-header.component';
 import { SpinnerComponent } from '../../../shared/ui/spinner/spinner.component';
 import { DataTableComponent, TableColumn } from '../../../shared/ui/data-table/data-table.component';
 import { NotificationService } from '../../../core/notifications/notification.service';
 import { ProblemDetails } from '../../../core/http/problem-details';
 import { ApartmentsService } from '../data-access/apartments.service';
-import { ApartmentType, RESIDENT_RELATION_LABELS, ResidentDto } from '../data-access/apartment.models';
+import {
+  ANNEX_LABEL_MAX_LENGTH,
+  ANNEX_MAX_ITEMS,
+  ANNEX_MODEL_MAX_LENGTH,
+  ANNEX_PLATE_MAX_LENGTH,
+  ApartmentAnnexesDto,
+  ApartmentType,
+  RESIDENT_RELATION_LABELS,
+  ResidentDto,
+} from '../data-access/apartment.models';
+
+/** `|` separates the API's search keys, so it is rejected in every annex value. */
+const NO_SEPARATOR = Validators.pattern(/^[^|]*$/);
+
+type VehicleGroup = FormGroup<{ plate: FormControl<string>; model: FormControl<string> }>;
 
 /** Create or edit an apartment. Requires ?tenant=<slug> query param for tenant context. */
 @Component({
   selector: 'app-apartment-form',
   standalone: true,
-  imports: [ReactiveFormsModule, RouterLink, PageHeaderComponent, SpinnerComponent, DataTableComponent],
+  imports: [
+    ReactiveFormsModule,
+    RouterLink,
+    PageHeaderComponent,
+    SpinnerComponent,
+    DataTableComponent,
+    TablerIconComponent,
+  ],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './apartment-form.component.html',
 })
@@ -47,7 +69,16 @@ export class ApartmentFormComponent implements OnInit {
     }),
     tower: new FormControl('', { nonNullable: true }),
     attributes: new FormControl('', { nonNullable: true }),
+    // Annexes (API ADR-0029): saved through their own endpoint right after the apartment itself.
+    vehicles: new FormArray<VehicleGroup>([]),
+    parkingSpots: new FormArray<FormControl<string>>([]),
+    storageUnits: new FormArray<FormControl<string>>([]),
   });
+
+  readonly annexMaxItems = ANNEX_MAX_ITEMS;
+  readonly annexPlateMaxLength = ANNEX_PLATE_MAX_LENGTH;
+  readonly annexModelMaxLength = ANNEX_MODEL_MAX_LENGTH;
+  readonly annexLabelMaxLength = ANNEX_LABEL_MAX_LENGTH;
 
   readonly loadingDetail = signal(false);
   readonly saving = signal(false);
@@ -102,6 +133,30 @@ export class ApartmentFormComponent implements OnInit {
       });
   };
 
+  addVehicle(plate = '', model = ''): void {
+    this.form.controls.vehicles.push(
+      new FormGroup({
+        plate: new FormControl(plate, {
+          nonNullable: true,
+          validators: [Validators.required, Validators.maxLength(ANNEX_PLATE_MAX_LENGTH), NO_SEPARATOR],
+        }),
+        model: new FormControl(model, {
+          nonNullable: true,
+          validators: [Validators.maxLength(ANNEX_MODEL_MAX_LENGTH), NO_SEPARATOR],
+        }),
+      }),
+    );
+  }
+
+  addLabel(list: FormArray<FormControl<string>>, value = ''): void {
+    list.push(
+      new FormControl(value, {
+        nonNullable: true,
+        validators: [Validators.required, Validators.maxLength(ANNEX_LABEL_MAX_LENGTH), NO_SEPARATOR],
+      }),
+    );
+  }
+
   ngOnInit(): void {
     if (this.mode === 'edit' && this.tenantSlug) {
       this.loadApartment(this.id!);
@@ -123,24 +178,61 @@ export class ApartmentFormComponent implements OnInit {
     const tower = raw.tower.trim() || null;
     const attributes = raw.attributes.trim() || null;
     const type = raw.type;
+    const annexes: ApartmentAnnexesDto = {
+      vehicles: raw.vehicles.map((v) => ({ plate: v.plate.trim(), model: v.model.trim() || null })),
+      parkingSpots: raw.parkingSpots.map((p) => p.trim()),
+      storageUnits: raw.storageUnits.map((s) => s.trim()),
+    };
 
     if (this.mode === 'create') {
+      // Two calls: if the annexes fail, the apartment already exists, so continue on its edit page.
+      let createdId: string | null = null;
       this.apartmentsService
         .create({ number, type, tower, attributes }, this.tenantSlug)
-        .pipe(finalize(() => this.saving.set(false)))
+        .pipe(
+          switchMap(({ id }) => {
+            createdId = id;
+            return this.saveAnnexes(id, annexes, false);
+          }),
+          finalize(() => this.saving.set(false)),
+        )
         .subscribe({
           next: () => this.onSuccess('Apartamento creado'),
-          error: (err: unknown) => this.handleError(err),
+          error: (err: unknown) => {
+            if (!createdId) {
+              this.handleError(err);
+              return;
+            }
+            this.notifications.error(
+              `Apartamento creado, pero no se guardaron los anexos: ${this.toMessage(err, 'error desconocido')}`,
+            );
+            this.router.navigate(['/apartments', createdId, 'edit'], {
+              queryParams: { tenant: this.tenantSlug, tenantId: this.tenantId || null },
+            });
+          },
         });
     } else {
+      // Annexes are a full replace, so they are always sent — an emptied list must clear.
       this.apartmentsService
         .update(this.id!, { number, type, tower, attributes }, this.tenantSlug)
-        .pipe(finalize(() => this.saving.set(false)))
+        .pipe(
+          switchMap(() => this.saveAnnexes(this.id!, annexes, true)),
+          finalize(() => this.saving.set(false)),
+        )
         .subscribe({
           next: () => this.onSuccess('Apartamento actualizado'),
           error: (err: unknown) => this.handleError(err),
         });
     }
+  }
+
+  /** Skips the call on create when there is nothing to store. */
+  private saveAnnexes(id: string, annexes: ApartmentAnnexesDto, always: boolean): Observable<void> {
+    const empty =
+      !annexes.vehicles.length && !annexes.parkingSpots.length && !annexes.storageUnits.length;
+    return !always && empty
+      ? of(undefined)
+      : this.apartmentsService.updateAnnexes(id, annexes, this.tenantSlug);
   }
 
   private loadApartment(id: string): void {
@@ -156,6 +248,9 @@ export class ApartmentFormComponent implements OnInit {
             tower: apt.tower ?? '',
             attributes: apt.attributes ?? '',
           });
+          for (const v of apt.annexes?.vehicles ?? []) this.addVehicle(v.plate, v.model ?? '');
+          for (const p of apt.annexes?.parkingSpots ?? []) this.addLabel(this.form.controls.parkingSpots, p);
+          for (const s of apt.annexes?.storageUnits ?? []) this.addLabel(this.form.controls.storageUnits, s);
         },
         error: (err: unknown) =>
           this.error.set(this.toMessage(err, 'No se pudo cargar el apartamento.')),
@@ -187,6 +282,7 @@ export class ApartmentFormComponent implements OnInit {
         for (const fieldError of problem.errors) {
           const control = this.form.get(this.mapPropertyToControl(fieldError.property));
           control?.setErrors({ server: fieldError.message });
+          control?.markAsTouched();
         }
         this.error.set(problem.detail ?? problem.title ?? 'Revisa los campos marcados.');
         return;
@@ -206,8 +302,13 @@ export class ApartmentFormComponent implements OnInit {
     this.error.set('No se pudo guardar el apartamento.');
   }
 
+  /** `Vehicles[0].Plate` → `vehicles.0.plate`, the path `FormGroup.get` understands. */
   private mapPropertyToControl(property: string): string {
-    return property.charAt(0).toLowerCase() + property.slice(1);
+    return property
+      .replace(/\[(\d+)\]/g, '.$1')
+      .split('.')
+      .map((part) => part.charAt(0).toLowerCase() + part.slice(1))
+      .join('.');
   }
 
   private toMessage(err: unknown, fallback: string): string {
