@@ -33,6 +33,19 @@ export interface ChatMessageResponse {
   text: string;
   createdAtUtc: string;
   correlationId: string | null;
+  /** Absent on transcripts from a Domi that predates it; tolerate both. */
+  media?: ChatMessageMediaResponse[];
+}
+
+/**
+ * A file Domi delivered with a message — today the image on an administration comment, which
+ * reaches the resident as a `System` notice (API ADR-0033). `url` is a read SAS the browser can
+ * fetch; it is not re-minted, so an old transcript may show a broken image.
+ */
+export interface ChatMessageMediaResponse {
+  url: string;
+  contentType: string;
+  expiresAtUtc: string | null;
 }
 
 /**

@@ -32,8 +32,10 @@ import {
   CHAT_MEDIA_MAX_BYTES,
   CHAT_MEDIA_MAX_FILES,
   CHAT_MEDIA_TYPES,
+  ChatAttachmentPreview,
   ChatBubble,
   ChatDirection,
+  ChatMessageMediaResponse,
   ChatMessageRole,
   ChatThreadItem,
   ChatTranscriptResponse,
@@ -445,7 +447,8 @@ export class ChatSimulationComponent {
   private dropThread(): void {
     for (const bubble of this.messages()) {
       for (const preview of bubble.attachments ?? []) {
-        if (preview.objectUrl) {
+        // Media Domi delivered is a remote URL, not a blob this screen created.
+        if (preview.objectUrl?.startsWith('blob:')) {
           URL.revokeObjectURL(preview.objectUrl);
         }
       }
@@ -541,15 +544,21 @@ export class ChatSimulationComponent {
         role: msg.role,
       };
 
+      const delivered = this.toPreviews(msg.media);
+      if (delivered.length) {
+        bubble = { ...bubble, attachments: delivered };
+      }
+
       if (msg.role === 'User') {
         // The oldest optimistic bubble is the turn that just landed (they replace in send order).
         const idx = currentList.findIndex(
           (m) => m.direction === 'outgoing' && m.turnNumber == null,
         );
         if (idx >= 0) {
-          // The transcript carries no media, so the bubble being replaced holds the ONLY record
-          // of what went out. Hand the previews to the turn replacing it, or the photo vanishes
-          // one poll after it was sent — and its object URL leaks with it.
+          // A User turn's media is Domi's own pointer, never a browser URL, so the bubble being
+          // replaced holds the ONLY record of what went out. Hand the previews to the turn
+          // replacing it, or the photo vanishes one poll after it was sent — and its object URL
+          // leaks with it.
           const optimistic = currentList[idx];
           if (optimistic.attachments) {
             bubble = { ...bubble, attachments: optimistic.attachments };
@@ -606,6 +615,20 @@ export class ChatSimulationComponent {
         next: (resp) => this.mergeTranscript(resp),
         error: (err: unknown) => this.pollError.set(this.chatService.toError(err)),
       });
+  }
+
+  /**
+   * Previews for the media Domi delivered with a message. Only http(s) URLs render: anything
+   * else (a `domi-testchat:` pointer on a User turn) is nothing the browser can fetch.
+   */
+  private toPreviews(media: ChatMessageMediaResponse[] | undefined): ChatAttachmentPreview[] {
+    return (media ?? [])
+      .filter((item) => /^https?:\/\//i.test(item.url))
+      .map((item) => ({
+        name: item.contentType.startsWith('image/') ? 'Imagen adjunta' : 'Archivo adjunto',
+        contentType: item.contentType,
+        objectUrl: item.contentType.startsWith('image/') ? item.url : null,
+      }));
   }
 
   private mapRole(role: ChatMessageRole): ChatDirection {

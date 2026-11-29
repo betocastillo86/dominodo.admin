@@ -86,6 +86,12 @@ modules follow the same conventions described here.
   dropped. A turn carrying only files answers with an **empty** `reply`; the acknowledgement arrives
   later through the transcript poll, like every other turn.
 
+  The other direction: each transcript message may carry `media: [{ url, contentType, expiresAtUtc }]`
+  (absent on an older Domi). Today that is the image an administrator attached to a request comment,
+  delivered as a `System` notice (API ADR-0033, Domi ADR-0008 §36). `url` is a read SAS the browser can
+  load, so the bubble renders it directly; only `http(s)` URLs render, and the panel never revokes them.
+  The pull does not re-mint an expired SAS, so a day-old notice may show a broken image — accepted.
+
   `DELETE /chat-simulation/{phone}` **resets** the conversation — it does not delete it
   (Domi ADR-0004 §13–§14). Domi's transcript is append-only: the reset clears the agent's conversational
   state and stamps a **cut** on the transcript, reported back as `resetAfterTurn` (`0` = never reset). The
