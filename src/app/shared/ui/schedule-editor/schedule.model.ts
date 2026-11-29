@@ -15,6 +15,10 @@
  * `parseSchedule` returns `null` for anything that is not this exact envelope
  * and callers must preserve the original string instead of discarding it.
  *
+ * A range whose `to` is not after its `from` ("21:00-01:00") closes the NEXT
+ * day. Only callers that pass `allowOvernight` accept it — `Amenity.OpeningHours`
+ * does (ADR-0034); the contact hours do not.
+ *
  * Kept in lockstep with the sibling copy in `dominodo.nodo` — both panels write
  * the same column and there is no shared package between the repos, so a change
  * here has to land there too.
@@ -65,6 +69,7 @@ export const MAX_RANGES_PER_DAY = 6;
 export const MAX_SERIALIZED_LENGTH = 1000;
 
 const TIME_PATTERN = /^([01]\d|2[0-3]):([0-5]\d)$/;
+const MINUTES_PER_DAY = 24 * 60;
 const VALID_KEYS = new Set<string>(SCHEDULE_ENTRIES.map((entry) => entry.key));
 
 /** Envelope actually written to the API. */
@@ -95,7 +100,8 @@ export function parseSchedule(raw: string | null | undefined): WeeklySchedule | 
 
     const ranges = list
       .map(splitRange)
-      .filter((range): range is TimeRange => range !== null && isRangeValid(range));
+      // Overnight ranges are kept: whether they are allowed is the editor's call, not the parser's.
+      .filter((range): range is TimeRange => range !== null && isRangeValid(range, true));
 
     if (ranges.length > 0) {
       schedule[key as ScheduleKey] = ranges.slice(0, MAX_RANGES_PER_DAY);
@@ -165,14 +171,53 @@ export function formatSchedule(schedule: WeeklySchedule): string {
 
 /** Compact "8:00 – 12:00, 14:00 – 18:00" used in the collapsed day row. */
 export function formatRanges(ranges: readonly TimeRange[]): string {
-  return ranges.map((r) => `${trimHour(r.from)} – ${trimHour(r.to)}`).join(', ');
+  return ranges
+    .map((r) => `${trimHour(r.from)} – ${trimHour(r.to)}${isOvernight(r) ? ' (día siguiente)' : ''}`)
+    .join(', ');
 }
 
-/** Both ends present, well-formed, and `from` strictly before `to`. */
-export function isRangeValid(range: TimeRange): boolean {
-  return (
-    TIME_PATTERN.test(range.from) && TIME_PATTERN.test(range.to) && range.from < range.to
-  );
+/** A range that closes the next day: its end is not after its start. */
+export function isOvernight(range: TimeRange): boolean {
+  return range.to <= range.from;
+}
+
+/**
+ * Both ends present and well-formed; `from` strictly before `to`, or — when
+ * `allowOvernight` — merely different from it.
+ */
+export function isRangeValid(range: TimeRange, allowOvernight = false): boolean {
+  if (!TIME_PATTERN.test(range.from) || !TIME_PATTERN.test(range.to)) return false;
+  return allowOvernight ? range.from !== range.to : range.from < range.to;
+}
+
+/** Identifies a range across the whole schedule, for `overlappingRanges`. */
+export function rangeId(key: ScheduleKey, index: number): string {
+  return `${key}:${index}`;
+}
+
+/**
+ * `rangeId`s of every range that overlaps another one. Without `allowOvernight`
+ * ranges only meet within their own day; with it, the week is one timeline, so
+ * an overnight range collides with the next day's early ranges and Sunday night
+ * wraps onto Monday morning. Holidays stay on their own.
+ */
+export function overlappingRanges(schedule: WeeklySchedule, allowOvernight = false): Set<string> {
+  const overlapping = new Set<string>();
+
+  if (!allowOvernight) {
+    for (const entry of SCHEDULE_ENTRIES) {
+      for (const index of overlappingIndexes(schedule[entry.key] ?? [])) {
+        overlapping.add(rangeId(entry.key, index));
+      }
+    }
+    return overlapping;
+  }
+
+  const week = WEEKDAYS.flatMap((day, dayIndex) => spansOf(schedule, day.key, dayIndex));
+  collectOverlaps(week, 7 * MINUTES_PER_DAY, overlapping);
+  collectOverlaps(spansOf(schedule, HOLIDAY_KEY, 0), null, overlapping);
+
+  return overlapping;
 }
 
 /**
@@ -196,6 +241,42 @@ export function overlappingIndexes(ranges: readonly TimeRange[]): Set<number> {
   }
 
   return overlapping;
+}
+
+interface Span {
+  id: string;
+  start: number;
+  end: number;
+}
+
+/** Valid ranges of one row as minute spans, offset by the row's position in the week. */
+function spansOf(schedule: WeeklySchedule, key: ScheduleKey, dayIndex: number): Span[] {
+  return (schedule[key] ?? []).flatMap((range, index) => {
+    if (!isRangeValid(range, true)) return [];
+    const start = dayIndex * MINUTES_PER_DAY + toMinutes(range.from);
+    const end = start + toMinutes(range.to) - toMinutes(range.from) + (isOvernight(range) ? MINUTES_PER_DAY : 0);
+    return [{ id: rangeId(key, index), start, end }];
+  });
+}
+
+/** Pairwise check; `wrap` is the timeline length when its end meets its start. */
+function collectOverlaps(spans: readonly Span[], wrap: number | null, into: Set<string>): void {
+  const shifts = wrap === null ? [0] : [0, wrap, -wrap];
+  for (let i = 0; i < spans.length; i++) {
+    for (let j = i + 1; j < spans.length; j++) {
+      const a = spans[i];
+      const b = spans[j];
+      if (shifts.some((shift) => a.start < b.end + shift && b.start + shift < a.end)) {
+        into.add(a.id);
+        into.add(b.id);
+      }
+    }
+  }
+}
+
+function toMinutes(time: string): number {
+  const [hours, minutes] = time.split(':').map(Number);
+  return hours * 60 + minutes;
 }
 
 /** `"08:00-12:00"` → `{ from, to }`; `null` when malformed. */
