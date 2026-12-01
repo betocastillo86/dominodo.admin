@@ -68,7 +68,7 @@ export interface UpdateTenantRequest {
  * Features the panel offers, so nobody has to remember a key. The API's `FeatureKey`
  * enum also has `WhatsApp`, which is no longer used and is therefore not listed here.
  */
-export type FeatureKey = 'Requests' | 'Deliveries' | 'Visits' | 'Announcements' | 'Amenities';
+export type FeatureKey = 'Requests' | 'Deliveries' | 'Visits' | 'Announcements' | 'Amenities' | 'Events';
 
 export const ALL_FEATURE_KEYS: readonly FeatureKey[] = [
   'Requests',
@@ -76,6 +76,7 @@ export const ALL_FEATURE_KEYS: readonly FeatureKey[] = [
   'Visits',
   'Announcements',
   'Amenities',
+  'Events',
 ];
 
 export const FEATURE_LABELS: Record<FeatureKey, string> = {
@@ -84,6 +85,7 @@ export const FEATURE_LABELS: Record<FeatureKey, string> = {
   Visits: 'Visitas',
   Announcements: 'Anuncios',
   Amenities: 'Áreas sociales',
+  Events: 'Eventos',
 };
 
 export const FEATURE_DESCRIPTIONS: Record<FeatureKey, string> = {
@@ -92,6 +94,7 @@ export const FEATURE_DESCRIPTIONS: Record<FeatureKey, string> = {
   Visits: 'Autorización y registro de visitantes en portería.',
   Announcements: 'Comunicados y avisos de la administración.',
   Amenities: 'Reserva de áreas sociales (salón social, BBQ, gimnasio y demás).',
+  Events: 'Eventos del conjunto (fiestas, bingos, torneos) e inscripción de los residentes.',
 };
 
 /** Feature flag record for a tenant, returned by `GET /tenants/{tenantId}/features`. */
