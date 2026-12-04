@@ -20,7 +20,11 @@
                 <label class="form-label required" for="apt-number">Número</label>
                 <input
                   id="apt-number"
-                  type="text"
+                  type="number"
+                  inputmode="numeric"
+                  [min]="numberMin"
+                  [max]="numberMax"
+                  step="1"
                   class="form-control"
                   formControlName="number"
                   [class.is-invalid]="form.controls.number.invalid && form.controls.number.touched"
@@ -31,8 +35,8 @@
                       {{ form.controls.number.errors?.['server'] }}
                     } @else if (form.controls.number.errors?.['required']) {
                       El número es obligatorio.
-                    } @else if (form.controls.number.errors?.['maxlength']) {
-                      El número no puede superar los 20 caracteres.
+                    } @else {
+                      El número debe ser un entero entre {{ numberMin }} y {{ numberMax }}.
                     }
                   </div>
                 }

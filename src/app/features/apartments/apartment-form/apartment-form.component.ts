@@ -15,6 +15,8 @@ import {
   ANNEX_MAX_ITEMS,
   ANNEX_MODEL_MAX_LENGTH,
   ANNEX_PLATE_MAX_LENGTH,
+  APARTMENT_NUMBER_MAX,
+  APARTMENT_NUMBER_MIN,
   ApartmentAnnexesDto,
   ApartmentType,
   RESIDENT_RELATION_LABELS,
@@ -59,9 +61,14 @@ export class ApartmentFormComponent implements OnInit {
   readonly backLink: unknown[] = this.tenantId ? ['/tenants', this.tenantId, 'edit'] : ['/tenants'];
 
   readonly form = new FormGroup({
-    number: new FormControl('', {
-      nonNullable: true,
-      validators: [Validators.required, Validators.maxLength(20)],
+    // A `smallint` on the API: whole numbers only, within its range.
+    number: new FormControl<number | null>(null, {
+      validators: [
+        Validators.required,
+        Validators.min(APARTMENT_NUMBER_MIN),
+        Validators.max(APARTMENT_NUMBER_MAX),
+        Validators.pattern(/^\d+$/),
+      ],
     }),
     type: new FormControl<ApartmentType>('Apartment', {
       nonNullable: true,
@@ -75,6 +82,8 @@ export class ApartmentFormComponent implements OnInit {
     storageUnits: new FormArray<FormControl<string>>([]),
   });
 
+  readonly numberMin = APARTMENT_NUMBER_MIN;
+  readonly numberMax = APARTMENT_NUMBER_MAX;
   readonly annexMaxItems = ANNEX_MAX_ITEMS;
   readonly annexPlateMaxLength = ANNEX_PLATE_MAX_LENGTH;
   readonly annexModelMaxLength = ANNEX_MODEL_MAX_LENGTH;
@@ -174,7 +183,7 @@ export class ApartmentFormComponent implements OnInit {
     this.error.set(null);
 
     const raw = this.form.getRawValue();
-    const number = raw.number.trim();
+    const number = raw.number!;
     const tower = raw.tower.trim() || null;
     const attributes = raw.attributes.trim() || null;
     const type = raw.type;

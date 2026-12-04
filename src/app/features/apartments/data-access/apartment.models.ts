@@ -7,7 +7,7 @@ export interface ApartmentDto {
   id: string;
   tenantId: string;
   tower?: string | null;
-  number: string;
+  number: number;
   type: ApartmentType;
   status: ApartmentStatus;
 }
@@ -17,7 +17,7 @@ export interface ApartmentDetailDto {
   id: string;
   tenantId: string;
   tower?: string | null;
-  number: string;
+  number: number;
   type: ApartmentType;
   status: ApartmentStatus;
   attributes?: string | null;
@@ -45,15 +45,19 @@ export const ANNEX_PLATE_MAX_LENGTH = 20;
 export const ANNEX_MODEL_MAX_LENGTH = 100;
 export const ANNEX_LABEL_MAX_LENGTH = 20;
 
+/** Range the API accepts for `number` (a `smallint`): a whole number from 1 to 32767. */
+export const APARTMENT_NUMBER_MIN = 1;
+export const APARTMENT_NUMBER_MAX = 32767;
+
 export interface CreateApartmentRequest {
-  number: string;
+  number: number;
   type: ApartmentType;
   tower?: string | null;
   attributes?: string | null;
 }
 
 export interface UpdateApartmentRequest {
-  number: string;
+  number: number;
   type: ApartmentType;
   tower?: string | null;
   attributes?: string | null;
