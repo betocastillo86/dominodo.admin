@@ -48,16 +48,20 @@ export class ChatSimulationService {
    * Forwards a simulated message to Domi and returns the agent's reply. A turn carrying only
    * media answers with an EMPTY reply (Domi ADR-0012 §16): the acknowledgement arrives later,
    * through the transcript poll, so the caller must not render this as a bubble.
+   *
+   * A button tap passes the button's label as `text` and its id as `choiceId`.
    */
   send(
     phone: string,
     text: string | null,
     media?: AdminChatMediaRef[],
+    choiceId?: string,
   ): Observable<AdminSimulateChatResponse> {
     const body: AdminSimulateChatRequest = {
       phone,
       text,
       ...(media?.length ? { media } : {}),
+      ...(choiceId ? { choiceId } : {}),
     };
     return this.http.post<AdminSimulateChatResponse>(this.base, body, {
       context: silentErrors(),

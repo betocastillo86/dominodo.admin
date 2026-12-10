@@ -17,6 +17,7 @@ import {
   IconChevronUp,
   IconClock,
   IconCopy,
+  IconCornerUpLeft,
   IconDeviceMobile,
   IconDownload,
   IconEdit,
@@ -24,6 +25,7 @@ import {
   IconEye,
   IconFile,
   IconFilterOff,
+  IconHandClick,
   IconHistory,
   IconInfoCircle,
   IconKey,
@@ -127,6 +129,8 @@ export const appConfig: ApplicationConfig = {
       IconPlayerPlay,
       IconPaperclip,
       IconFile,
+      IconCornerUpLeft,
+      IconHandClick,
     }),
     // WYSIWYG editor (notification-templates email body). Toolbar kept intentionally small.
     provideQuillConfig({

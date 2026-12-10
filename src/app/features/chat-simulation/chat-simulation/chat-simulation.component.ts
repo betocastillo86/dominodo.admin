@@ -23,6 +23,7 @@ import {
 import { EMPTY, interval, Subscription, catchError, finalize, startWith, switchMap } from 'rxjs';
 import { TablerIconComponent } from 'angular-tabler-icons';
 import { PageHeaderComponent } from '../../../shared/ui/page-header/page-header.component';
+import { ChatChoicesComponent } from '../chat-choices/chat-choices.component';
 import { NotificationService } from '../../../core/notifications/notification.service';
 import {
   ChatMediaUploadError,
@@ -34,6 +35,9 @@ import {
   CHAT_MEDIA_TYPES,
   ChatAttachmentPreview,
   ChatBubble,
+  ChatBubblePart,
+  ChatBubbleResponse,
+  ChatChoiceResponse,
   ChatDirection,
   ChatMessageMediaResponse,
   ChatMessageRole,
@@ -58,6 +62,11 @@ const E164 = /^\+[1-9]\d{6,14}$/;
 function canonicalPhone(value: string): string {
   const cleaned = value.trim().replace(PHONE_SEPARATORS, '');
   return cleaned.startsWith('+') ? cleaned : `+${cleaned}`;
+}
+
+/** A bubble with no picture and no buttons: typed text, an optimistic turn, an older row. */
+function plainPart(text: string): ChatBubblePart {
+  return { text, imageUrl: null, choices: [], interactive: false };
 }
 
 function e164Validator(control: AbstractControl): ValidationErrors | null {
@@ -91,7 +100,13 @@ function e164Validator(control: AbstractControl): ValidationErrors | null {
 @Component({
   selector: 'app-chat-simulation',
   standalone: true,
-  imports: [ReactiveFormsModule, DatePipe, PageHeaderComponent, TablerIconComponent],
+  imports: [
+    ReactiveFormsModule,
+    DatePipe,
+    PageHeaderComponent,
+    TablerIconComponent,
+    ChatChoicesComponent,
+  ],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './chat-simulation.component.html',
   styleUrl: './chat-simulation.component.scss',
@@ -291,18 +306,44 @@ export class ChatSimulationComponent {
       return;
     }
 
+    this.messageControl.setValue('');
+    // The previews now belong to the bubble; the composer's slots are free again.
+    this.attachments.set([]);
+    this.dispatch(phone, text, pending);
+  }
+
+  /**
+   * Sends a button tap the way Twilio delivers one: the label as text, the id as `choiceId`
+   * (Domi ADR-0016 §12). Any button in the thread is tappable, old ones included — WhatsApp lets
+   * the resident tap a stale card, and that is exactly the path Domi's guard must be tested on
+   * (it reads a stale id as typed text). A tap carries no files and leaves the composer as it is.
+   */
+  tapChoice(choice: ChatChoiceResponse): void {
+    const phone = this.phone();
+    if (!phone || this.sending() || this.resetting()) {
+      return;
+    }
+    this.dispatch(phone, choice.label, [], choice.id);
+  }
+
+  /** Paints the optimistic bubble, uploads the turn's files and sends it. */
+  private dispatch(
+    phone: string,
+    text: string,
+    pending: PendingAttachment[],
+    choiceId?: string,
+  ): void {
     const outgoing: ChatBubble = {
       id: crypto.randomUUID(),
       direction: 'outgoing',
       text,
       sentAt: new Date(),
       status: 'sending',
+      parts: [plainPart(text)],
+      ...(choiceId ? { choiceId } : {}),
       ...(pending.length ? { attachments: pending.map((item) => item.preview) } : {}),
     };
     this.messages.update((list) => [...list, outgoing]);
-    this.messageControl.setValue('');
-    // The previews now belong to the bubble; the composer's slots are free again.
-    this.attachments.set([]);
     this.error.set(null);
     this.sending.set(true);
     this.scrollToBottom();
@@ -310,7 +351,7 @@ export class ChatSimulationComponent {
     this.chatService
       .uploadAll(pending.map((item) => item.file))
       .pipe(
-        switchMap((media) => this.chatService.send(phone, text || null, media)),
+        switchMap((media) => this.chatService.send(phone, text || null, media, choiceId)),
         finalize(() => this.sending.set(false)),
       )
       .subscribe({
@@ -414,12 +455,15 @@ export class ChatSimulationComponent {
   readonly copiedId = signal<string | null>(null);
   private copiedTimer: ReturnType<typeof setTimeout> | null = null;
 
-  /** Copies a bubble's text to the clipboard and briefly flags it as copied. */
-  copyMessage(message: ChatBubble): void {
+  /**
+   * Copies one visual bubble's text to the clipboard and briefly flags it as copied. `key` tells
+   * apart the bubbles of a row that WhatsApp splits in two.
+   */
+  copyText(text: string, key: string): void {
     navigator.clipboard
-      .writeText(message.text)
+      .writeText(text)
       .then(() => {
-        this.copiedId.set(message.id);
+        this.copiedId.set(key);
         if (this.copiedTimer) {
           clearTimeout(this.copiedTimer);
         }
@@ -534,6 +578,7 @@ export class ChatSimulationComponent {
       if (seen.has(key)) continue;
       seen.add(key);
 
+      const delivered = this.toPreviews(msg.media);
       let bubble: ChatBubble = {
         id: crypto.randomUUID(),
         direction: this.mapRole(msg.role),
@@ -542,9 +587,10 @@ export class ChatSimulationComponent {
         status: 'sent',
         turnNumber: msg.turnNumber,
         role: msg.role,
+        parts: this.toParts(msg.text, msg.bubbles, delivered),
+        choiceId: msg.choiceId ?? null,
       };
 
-      const delivered = this.toPreviews(msg.media);
       if (delivered.length) {
         bubble = { ...bubble, attachments: delivered };
       }
@@ -629,6 +675,29 @@ export class ChatSimulationComponent {
         contentType: item.contentType,
         objectUrl: item.contentType.startsWith('image/') ? item.url : null,
       }));
+  }
+
+  /**
+   * The WhatsApp bubbles a row renders as. Domi already split the text (lead first) and decided
+   * which bubbles carry buttons, so the panel only paints; a row with no `bubbles` — an older Domi,
+   * or one written before ADR-0016 §12 — is its whole text in one bubble. A picture already shown
+   * as delivered media is not painted twice.
+   */
+  private toParts(
+    text: string,
+    bubbles: ChatBubbleResponse[] | undefined,
+    delivered: ChatAttachmentPreview[],
+  ): ChatBubblePart[] {
+    if (!bubbles?.length) {
+      return [plainPart(text)];
+    }
+    const shown = new Set(delivered.map((item) => item.objectUrl));
+    return bubbles.map((b) => ({
+      text: b.text ?? '',
+      imageUrl: b.imageUrl && /^https?:\/\//i.test(b.imageUrl) && !shown.has(b.imageUrl) ? b.imageUrl : null,
+      choices: (b.choices ?? []).filter((c) => !!c?.id),
+      interactive: b.interactive,
+    }));
   }
 
   private mapRole(role: ChatMessageRole): ChatDirection {

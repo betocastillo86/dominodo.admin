@@ -151,77 +151,112 @@
                     [class.chat-row-incoming]="item.message.direction === 'incoming'"
                     [class.chat-row-archived]="item.archived"
                   >
-                    <div
-                      class="chat-bubble"
-                      [class.chat-bubble-outgoing]="item.message.direction === 'outgoing'"
-                      [class.chat-bubble-incoming]="
-                        item.message.direction === 'incoming' && item.message.role !== 'System'
-                      "
-                      [class.chat-bubble-system]="item.message.role === 'System'"
-                      [class.chat-bubble-error]="item.message.status === 'error'"
-                    >
-                      @if (item.message.role === 'System') {
-                        <div class="chat-system-badge">Sistema</div>
-                      }
-                      @if (item.message.attachments; as files) {
-                        <div class="chat-attachments">
-                          @for (file of files; track $index) {
-                            @if (file.objectUrl) {
-                              <img
-                                [src]="file.objectUrl"
-                                [alt]="file.name"
-                                class="chat-attachment-image"
-                              />
-                            } @else {
-                              <span class="chat-attachment-file">
-                                <tabler-icon name="file" />
-                                {{ file.name }}
-                              </span>
-                            }
-                          }
-                        </div>
-                      }
-                      @if (item.message.text) {
-                        <div class="chat-text">{{ item.message.text }}</div>
-                      }
-                      @if (
-                        item.message.role === 'User' &&
-                        !item.message.text &&
-                        !item.message.attachments
-                      ) {
+                    <!-- One row is one transcript message; WhatsApp may show it as several bubbles. -->
+                    <div class="chat-stack">
+                      @for (part of item.message.parts; track $index; let first = $first, last = $last) {
                         <div
-                          class="chat-text chat-attachment-lost"
-                          title="El archivo se envió, pero no queda una copia que el panel pueda mostrar."
+                          class="chat-bubble"
+                          [class.chat-bubble-outgoing]="item.message.direction === 'outgoing'"
+                          [class.chat-bubble-incoming]="
+                            item.message.direction === 'incoming' && item.message.role !== 'System'
+                          "
+                          [class.chat-bubble-system]="item.message.role === 'System'"
+                          [class.chat-bubble-error]="item.message.status === 'error'"
+                          [class.chat-bubble-has-buttons]="part.choices.length && part.interactive"
                         >
-                          <tabler-icon name="paperclip" />
-                          Archivo adjunto
-                        </div>
-                      }
-                      <button
-                        type="button"
-                        class="chat-copy"
-                        title="Copiar mensaje"
-                        aria-label="Copiar mensaje"
-                        (click)="copyMessage(item.message)"
-                      >
-                        <tabler-icon [name]="copiedId() === item.message.id ? 'check' : 'copy'" />
-                      </button>
-                      <div class="chat-meta">
-                        <span>{{ item.message.sentAt | date: 'HH:mm' }}</span>
-                        @if (item.message.direction === 'outgoing') {
-                          @switch (item.message.status) {
-                            @case ('sending') {
-                              <tabler-icon name="clock" class="chat-status" />
-                            }
-                            @case ('sent') {
-                              <tabler-icon name="check" class="chat-status" />
-                            }
-                            @case ('error') {
-                              <tabler-icon name="alert-circle" class="chat-status text-danger" />
-                            }
+                          @if (first && item.message.role === 'System') {
+                            <div class="chat-system-badge">Sistema</div>
                           }
+                          @if (first && item.message.attachments; as files) {
+                            <div class="chat-attachments">
+                              @for (file of files; track $index) {
+                                @if (file.objectUrl) {
+                                  <img
+                                    [src]="file.objectUrl"
+                                    [alt]="file.name"
+                                    class="chat-attachment-image"
+                                  />
+                                } @else {
+                                  <span class="chat-attachment-file">
+                                    <tabler-icon name="file" />
+                                    {{ file.name }}
+                                  </span>
+                                }
+                              }
+                            </div>
+                          }
+                          @if (part.imageUrl) {
+                            <div class="chat-attachments">
+                              <img [src]="part.imageUrl" alt="Imagen de la tarjeta" class="chat-attachment-image" />
+                            </div>
+                          }
+                          @if (part.text) {
+                            <div class="chat-text">{{ part.text }}</div>
+                          }
+                          @if (
+                            first &&
+                            item.message.role === 'User' &&
+                            !item.message.text &&
+                            !item.message.attachments
+                          ) {
+                            <div
+                              class="chat-text chat-attachment-lost"
+                              title="El archivo se envió, pero no queda una copia que el panel pueda mostrar."
+                            >
+                              <tabler-icon name="paperclip" />
+                              Archivo adjunto
+                            </div>
+                          }
+                          @if (part.text) {
+                            <button
+                              type="button"
+                              class="chat-copy"
+                              title="Copiar mensaje"
+                              aria-label="Copiar mensaje"
+                              (click)="copyText(part.text, item.message.id + ':' + $index)"
+                            >
+                              <tabler-icon
+                                [name]="copiedId() === item.message.id + ':' + $index ? 'check' : 'copy'"
+                              />
+                            </button>
+                          }
+                          @if (last) {
+                            <div class="chat-meta">
+                              @if (item.message.choiceId) {
+                                <span
+                                  class="chat-tap"
+                                  [title]="'Respuesta con botón (id: ' + item.message.choiceId + ')'"
+                                >
+                                  <tabler-icon name="hand-click" class="chat-status" />
+                                </span>
+                              }
+                              <span>{{ item.message.sentAt | date: 'HH:mm' }}</span>
+                              @if (item.message.direction === 'outgoing') {
+                                @switch (item.message.status) {
+                                  @case ('sending') {
+                                    <tabler-icon name="clock" class="chat-status" />
+                                  }
+                                  @case ('sent') {
+                                    <tabler-icon name="check" class="chat-status" />
+                                  }
+                                  @case ('error') {
+                                    <tabler-icon name="alert-circle" class="chat-status text-danger" />
+                                  }
+                                }
+                              }
+                            </div>
+                          }
+                        </div>
+
+                        @if (part.choices.length) {
+                          <app-chat-choices
+                            [choices]="part.choices"
+                            [interactive]="part.interactive"
+                            [disabled]="sending() || resetting()"
+                            (tapped)="tapChoice($event)"
+                          />
                         }
-                      </div>
+                      }
                     </div>
                   </div>
                 }

@@ -3,6 +3,11 @@ export interface AdminSimulateChatRequest {
   phone: string;
   text: string | null;
   media?: AdminChatMediaRef[];
+  /**
+   * Id of a tapped button, sent with its label as `text` — the way Twilio delivers a tap (Domi
+   * ADR-0016 §12). Not checked against the conversation: a stale id is read by Domi as typed text.
+   */
+  choiceId?: string;
 }
 
 /**
@@ -23,6 +28,28 @@ export interface AdminChatMediaResponse extends AdminChatMediaRef {
 /** Response of `POST /chat-simulation`. */
 export interface AdminSimulateChatResponse {
   reply: string;
+  /** Same shape as on the transcript. The simulator paints from the pull, never from this. */
+  bubbles?: ChatBubbleResponse[];
+}
+
+/** One button Domi offered: `label` is what the resident sees, `id` what a tap sends back. */
+export interface ChatChoiceResponse {
+  id: string;
+  label: string;
+}
+
+/**
+ * One message WhatsApp would show for a transcript row (Domi ADR-0016 §12): a reply with a lead
+ * leaves as two. `interactive` means "would render `choices` as buttons" under the environment's
+ * CURRENT Twilio templates — never "was delivered"; a non-interactive bubble still lists the
+ * choices the core offered, which WhatsApp would show as plain text. `imageUrl` is set only on the
+ * card twin (picture + body + buttons) and may be an expired SAS.
+ */
+export interface ChatBubbleResponse {
+  text: string;
+  imageUrl: string | null;
+  choices: ChatChoiceResponse[];
+  interactive: boolean;
 }
 
 export type ChatMessageRole = 'Unknown' | 'User' | 'Assistant' | 'System';
@@ -35,6 +62,10 @@ export interface ChatMessageResponse {
   correlationId: string | null;
   /** Absent on transcripts from a Domi that predates it; tolerate both. */
   media?: ChatMessageMediaResponse[];
+  /** What WhatsApp would show. Absent on an older API/Domi; rows written before §12 read as one plain bubble. */
+  bubbles?: ChatBubbleResponse[];
+  /** On a `User` row, the id of the button the resident tapped; `null` for typed text. */
+  choiceId?: string | null;
 }
 
 /**
@@ -111,6 +142,22 @@ export interface ChatBubble {
   role?: ChatMessageRole;
   /** Local previews of the files the operator attached; object URLs, revoked when the thread resets. */
   attachments?: ChatAttachmentPreview[];
+  /**
+   * The WhatsApp messages this row renders as, in order — never empty. A typed turn, an older
+   * row and an optimistic bubble are a single part carrying `text`.
+   */
+  parts: ChatBubblePart[];
+  /** Set when the turn was a button tap rather than typed text. */
+  choiceId?: string | null;
+}
+
+/** One visual bubble of a row, with the buttons that hang below it. */
+export interface ChatBubblePart {
+  text: string;
+  imageUrl: string | null;
+  choices: ChatChoiceResponse[];
+  /** False: WhatsApp would print the choices as text, so the panel shows them but does not let them be tapped. */
+  interactive: boolean;
 }
 
 export interface ChatAttachmentPreview {

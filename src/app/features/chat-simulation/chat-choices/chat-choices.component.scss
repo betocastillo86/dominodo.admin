@@ -1,0 +1,72 @@
+:host {
+  display: block;
+  width: 100%;
+}
+
+.chat-choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+  width: 100%;
+  margin-top: -0.125rem;
+}
+
+.chat-choice {
+  display: inline-flex;
+  flex: 1 1 auto;
+  align-items: center;
+  justify-content: center;
+  gap: 0.375rem;
+  min-width: 8rem;
+  padding: 0.375rem 0.75rem;
+  border: 1px solid var(--tblr-border-color, #e6e7e9);
+  border-radius: 0.5rem;
+  background-color: var(--tblr-bg-surface, #fff);
+  color: var(--tblr-primary);
+  font-size: 0.875rem;
+  font-weight: 500;
+  white-space: normal;
+  cursor: pointer;
+  transition: background-color 0.15s ease-in-out;
+}
+
+.chat-choice tabler-icon,
+.chat-choices-note tabler-icon {
+  flex: none;
+  width: 0.875rem;
+  height: 0.875rem;
+}
+
+.chat-choice:hover:not(:disabled),
+.chat-choice:focus-visible {
+  background-color: var(--tblr-primary-lt, #e9f0f9);
+}
+
+.chat-choice:disabled {
+  cursor: not-allowed;
+  opacity: 0.6;
+}
+
+/* Choices WhatsApp would print as text: shown for the operator, deliberately not buttons. */
+.chat-choices-plain {
+  align-items: center;
+}
+
+.chat-choice-plain {
+  flex: 0 1 auto;
+  min-width: 0;
+  border-style: dashed;
+  background: none;
+  color: var(--tblr-secondary, #667382);
+  font-weight: 400;
+  cursor: default;
+}
+
+.chat-choices-note {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  width: 100%;
+  color: var(--tblr-secondary, #667382);
+  font-size: 0.75rem;
+}

@@ -63,7 +63,7 @@ modules follow the same conventions described here.
 > Two contract rules worth knowing up front: a role's `scope` is set on create and **immutable** on edit,
 > and **system roles** (`isSystem`) are treated as read-only in the panel.
 
-- **Chat simulation:** `POST /chat-simulation` (`{phone,text,media?}` → `{reply}`) forwards a simulated
+- **Chat simulation:** `POST /chat-simulation` (`{phone,text,media?,choiceId?}` → `{reply,bubbles}`) forwards a simulated
   message to Domi. `GET /chat-simulation/{phone}/messages?afterTurn=N&includeBeforeReset=false` returns
   `{ conversationId, cursor, resetAfterTurn, messages[] }` — cursor pattern (Domi ADR-0027): `afterTurn=0`
   rehydrates the thread, subsequent calls pass the returned `cursor` for deltas. The panel polls this
@@ -91,6 +91,20 @@ modules follow the same conventions described here.
   delivered as a `System` notice (API ADR-0033, Domi ADR-0008 §36). `url` is a read SAS the browser can
   load, so the bubble renders it directly; only `http(s)` URLs render, and the panel never revokes them.
   The pull does not re-mint an expired SAS, so a day-old notice may show a broken image — accepted.
+
+  **Buttons (Domi ADR-0016 §12).** Each transcript message also carries `bubbles: [{ text, imageUrl,
+  choices: [{ id, label }], interactive }]` — the messages WhatsApp would show for it (a reply with a lead
+  leaves as two) — and, on a tapped `User` row, `choiceId`. The panel paints a row as that stack of
+  bubbles; a row without `bubbles` (older API/Domi, or written before §12) is one bubble with its `text`.
+  `interactive: true` renders the choices as quick-reply buttons under the bubble
+  (`chat-choices` component); a tap sends `POST /chat-simulation` with `text = label` and `choiceId = id`,
+  exactly as Twilio delivers one, and is painted from the pull like any other turn. `interactive: false`
+  means WhatsApp would print the choices as text (no template, or the body is too long): they are listed
+  but **not** tappable. Buttons on old bubbles stay tappable, as in WhatsApp — that is how a stale tap is
+  tested; Domi reads a stale id as typed text, never as an error. `interactive` is computed at pull time
+  with the environment's current templates, so it means "would render", not "was delivered". `imageUrl`
+  is set only on the card twin (picture + body + buttons) and may be an expired SAS. The `POST` response
+  carries the same `bubbles`; the panel ignores them.
 
   `DELETE /chat-simulation/{phone}` **resets** the conversation — it does not delete it
   (Domi ADR-0004 §13–§14). Domi's transcript is append-only: the reset clears the agent's conversational
@@ -195,7 +209,7 @@ src/app/
     ├── request-categories/     # cross-tenant catalog: list, create, edit of PQRS categories
     ├── announcements/          # cross-tenant list (status/category/tenant filters) + create/edit form
     ├── knowledge-resources/    # cross-tenant list (status/category/tenant filters) + create/edit form
-    ├── chat-simulation/        # Domi chat tester (phone gate → bubble chat); polls GET …/messages?afterTurn= for async turns, renders the reset cut, attaches up to 5 images/PDF per turn
+    ├── chat-simulation/        # Domi chat tester (phone gate → bubble chat); polls GET …/messages?afterTurn= for async turns, renders the reset cut, attaches up to 5 images/PDF per turn, renders Domi's bubbles and taps its quick-reply buttons
     ├── conversations/          # Domi's persisted conversations: cross-tenant list (phone/tenant/date filters) + detail with transcript & decision tabs
     └── chat-feedback/          # residents' verdicts on the questions Domi deflected: read-only list (tenant/date/answered/helpful filters, date sort) + summary cards
 ```

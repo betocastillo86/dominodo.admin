@@ -88,7 +88,8 @@
 }
 
 /* Archived turns (before the reset cut) read as history, not as the live thread. */
-.chat-row-archived .chat-bubble {
+.chat-row-archived .chat-bubble,
+.chat-row-archived app-chat-choices {
   opacity: 0.55;
 }
 
@@ -267,4 +268,35 @@
   50% {
     opacity: 0.25;
   }
+}
+
+/*
+ * One transcript row may render as several WhatsApp bubbles (lead + card, Domi ADR-0016 §12): the
+ * stack carries the width cap, so the bubbles and the buttons under them line up as one message.
+ */
+.chat-stack {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.25rem;
+  max-width: 75%;
+}
+
+.chat-row-outgoing .chat-stack {
+  align-items: flex-end;
+}
+
+.chat-stack .chat-bubble {
+  max-width: 100%;
+}
+
+/* The buttons hang below the bubble, so the bubble's lower corners give way to them. */
+.chat-bubble-has-buttons {
+  border-bottom-left-radius: 0.25rem;
+  border-bottom-right-radius: 0.25rem;
+}
+
+/* Marks a User turn that was a button tap rather than typed text. */
+.chat-tap {
+  display: inline-flex;
 }
