@@ -155,19 +155,32 @@ export class ChatSimulationService {
    * Phones the gate offers for `audience`, most recent first. Residents are the senders of Domi's
    * latest resident conversations; guard posts are the active Vigilante memberships across every
    * conjunto. Both are a convenience: a failure is the caller's to swallow, the gate still works
-   * by typing.
+   * by typing. `tenant` narrows either list to one conjunto on the API side — conversations
+   * filter by slug, memberships by id — so the page is the latest of THAT conjunto, not the
+   * latest overall trimmed down.
    */
-  suggestions(audience: ChatAudience, take = 8): Observable<ChatPhoneSuggestion[]> {
+  suggestions(
+    audience: ChatAudience,
+    tenant: TenantDto | null = null,
+    take = 8,
+  ): Observable<ChatPhoneSuggestion[]> {
     return forkJoin([
-      audience === 'Guard' ? this.guardSuggestions() : this.residentSuggestions(take),
-      this.tenantNames(),
+      audience === 'Guard'
+        ? this.guardSuggestions(tenant?.id)
+        : this.residentSuggestions(take, tenant?.slug),
+      this.tenantCatalog(),
     ]).pipe(
-      map(([items, names]) =>
-        items.slice(0, take).map((item) => ({
+      map(([items, catalog]) => {
+        const names = new Map<string, string>();
+        for (const t of catalog) {
+          names.set(t.slug, t.name);
+          names.set(t.id, t.name);
+        }
+        return items.slice(0, take).map((item) => ({
           ...item,
           tenants: item.tenants.map((slugOrId) => names.get(slugOrId) ?? slugOrId),
-        })),
-      ),
+        }));
+      }),
     );
   }
 
@@ -175,11 +188,12 @@ export class ChatSimulationService {
    * Latest resident conversations, one row per phone. The listing is newest first, so the first
    * time a phone shows up is its latest conversation; a few extra rows cover duplicates.
    */
-  private residentSuggestions(take: number): Observable<ChatPhoneSuggestion[]> {
-    const params = new HttpParams()
+  private residentSuggestions(take: number, tenantSlug?: string): Observable<ChatPhoneSuggestion[]> {
+    let params = new HttpParams()
       .set('page', 1)
       .set('pageSize', take * 3)
       .set('audience', 'Resident');
+    if (tenantSlug) params = params.set('tenant', tenantSlug);
     return this.http
       .get<PagedResult<ConversationSummaryDto>>(`${this.base}/conversations`, {
         params,
@@ -207,17 +221,20 @@ export class ChatSimulationService {
    * oldest-first and caps a page at 100, so when there are more the last page is read instead —
    * that is where the newest ones are; the sort below puts them in order.
    */
-  private guardSuggestions(): Observable<ChatPhoneSuggestion[]> {
+  private guardSuggestions(tenantId?: string): Observable<ChatPhoneSuggestion[]> {
     const pageSize = 100;
-    const page = (n: number) =>
-      this.http.get<PagedResult<MembershipDto>>(`${environment.apiBaseUrl}/memberships`, {
-        params: new HttpParams()
-          .set('page', n)
-          .set('pageSize', pageSize)
-          .set('roleId', GUARD_ROLE_ID)
-          .set('status', 'Active'),
+    const page = (n: number) => {
+      let params = new HttpParams()
+        .set('page', n)
+        .set('pageSize', pageSize)
+        .set('roleId', GUARD_ROLE_ID)
+        .set('status', 'Active');
+      if (tenantId) params = params.set('tenantId', tenantId);
+      return this.http.get<PagedResult<MembershipDto>>(`${environment.apiBaseUrl}/memberships`, {
+        params,
         context: silentErrors(),
       });
+    };
 
     return page(1).pipe(
       switchMap((first) => (first.totalPages > 1 ? page(first.totalPages) : of(first))),
@@ -246,10 +263,11 @@ export class ChatSimulationService {
   }
 
   /**
-   * Tenant names keyed by both slug and id: conversations carry the slug, memberships the id. A
-   * failed catalog is not fatal — the suggestion just shows the raw key.
+   * The conjunto catalog, for the gate's filter and for naming each suggestion's tenants
+   * (conversations carry the slug, memberships the id). A failed catalog is not fatal: the
+   * filter offers only "Todos" and a suggestion shows the raw key.
    */
-  private tenantNames(): Observable<Map<string, string>> {
+  tenantCatalog(): Observable<TenantDto[]> {
     const params = new HttpParams().set('page', 1).set('pageSize', 100);
     return this.http
       .get<PagedResult<TenantDto>>(`${environment.apiBaseUrl}/tenants`, {
@@ -257,15 +275,8 @@ export class ChatSimulationService {
         context: silentErrors(),
       })
       .pipe(
-        map((page) => {
-          const names = new Map<string, string>();
-          for (const t of page.items) {
-            names.set(t.slug, t.name);
-            names.set(t.id, t.name);
-          }
-          return names;
-        }),
-        catchError(() => of(new Map<string, string>())),
+        map((page) => page.items),
+        catchError(() => of<TenantDto[]>([])),
       );
   }
 

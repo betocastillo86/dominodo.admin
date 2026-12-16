@@ -17,14 +17,23 @@
 } @else {
   <div
     class="chat-choices chat-choices-plain"
-    title="Sin plantilla de botones para estas opciones: en WhatsApp llegarían como texto y el residente tendría que escribir su respuesta."
+    title="Sin plantilla de botones para estas opciones: en WhatsApp llegarían como texto y el residente tendría que escribir su respuesta. Aquí puedes hacer clic para escribirla."
   >
     <span class="chat-choices-note">
       <tabler-icon name="info-circle" />
       En WhatsApp se verían como texto
     </span>
     @for (choice of choices(); track choice.id) {
-      <span class="chat-choice chat-choice-plain">{{ choice.label }}</span>
+      <button
+        type="button"
+        class="chat-choice chat-choice-plain"
+        [title]="'Escribir «' + choice.label + '» (se envía como texto, sin id de botón)'"
+        [disabled]="disabled()"
+        (click)="typed.emit(choice)"
+      >
+        <tabler-icon name="keyboard" />
+        {{ choice.label }}
+      </button>
     }
   </div>
 }

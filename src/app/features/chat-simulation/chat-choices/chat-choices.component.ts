@@ -4,9 +4,10 @@ import { ChatChoiceResponse } from '../data-access/chat-simulation.models';
 
 /**
  * The choices Domi offered under one bubble (Domi ADR-0016 §12). When WhatsApp would render them
- * as quick-reply buttons (`interactive`), they are buttons here too and a tap is emitted; when it
- * would print them as text, they are shown for the operator but cannot be tapped — a resident
- * would have to type the answer, and the simulator must not offer a path WhatsApp does not.
+ * as quick-reply buttons (`interactive`), they are buttons here too and a tap is emitted. When it
+ * would print them as text, they stay visibly different (dashed, with a note) but are clickable
+ * as a shortcut: `typed` sends the label as typed text, WITHOUT the choice id — exactly what a
+ * resident would have to write, so the turn Domi receives is the one WhatsApp would deliver.
  */
 @Component({
   selector: 'app-chat-choices',
@@ -21,5 +22,8 @@ export class ChatChoicesComponent {
   readonly interactive = input.required<boolean>();
   readonly disabled = input(false);
 
+  /** A quick-reply tap: the label plus the choice id, as Twilio delivers it. */
   readonly tapped = output<ChatChoiceResponse>();
+  /** A shortcut for typing a choice WhatsApp would print as text: the label alone. */
+  readonly typed = output<ChatChoiceResponse>();
 }

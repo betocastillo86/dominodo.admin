@@ -71,8 +71,9 @@ export interface ChatChoiceResponse {
  * One message WhatsApp would show for a transcript row (Domi ADR-0016 §12): a reply with a lead
  * leaves as two. `interactive` means "would render `choices` as buttons" under the environment's
  * CURRENT Twilio templates — never "was delivered"; a non-interactive bubble still lists the
- * choices the core offered, which WhatsApp would show as plain text. `imageUrl` is set only on the
- * card twin (picture + body + buttons) and may be an expired SAS.
+ * choices the core offered, which WhatsApp would show as plain text. `imageUrl` is set on the card
+ * twin (picture + body + buttons) and on a text-less bubble that is a picture of its own, sent ahead
+ * of the text (the visit QR pass, Domi ADR-0021 §14). Either may be an expired SAS.
  */
 export interface ChatBubbleResponse {
   text: string;

@@ -24,6 +24,7 @@ import { EMPTY, interval, Subscription, catchError, finalize, startWith, switchM
 import { TablerIconComponent } from 'angular-tabler-icons';
 import { PageHeaderComponent } from '../../../shared/ui/page-header/page-header.component';
 import { ChatChoicesComponent } from '../chat-choices/chat-choices.component';
+import { TenantDto } from '../../tenants/data-access/tenant.models';
 import { NotificationService } from '../../../core/notifications/notification.service';
 import {
   ChatMediaUploadError,
@@ -141,6 +142,11 @@ export class ChatSimulationComponent {
   readonly suggestionsLoading = signal(false);
   readonly suggestionsFailed = signal(false);
   private suggestionsSub?: Subscription;
+
+  /** Conjuntos the suggestions can be narrowed to; empty when the catalog did not load. */
+  readonly tenants = signal<TenantDto[]>([]);
+  /** Slug of the conjunto the suggestions are narrowed to; blank = every conjunto. */
+  readonly tenantFilter = new FormControl('', { nonNullable: true });
   readonly messages = signal<ChatBubble[]>([]);
   readonly sending = signal(false);
 
@@ -231,6 +237,13 @@ export class ChatSimulationComponent {
 
   constructor() {
     this.loadSuggestions();
+    this.chatService
+      .tenantCatalog()
+      .pipe(takeUntilDestroyed())
+      .subscribe((tenants) =>
+        this.tenants.set([...tenants].sort((a, b) => a.name.localeCompare(b.name, 'es'))),
+      );
+    this.tenantFilter.valueChanges.pipe(takeUntilDestroyed()).subscribe(() => this.loadSuggestions());
     this.destroyRef.onDestroy(() => this.suggestionsSub?.unsubscribe());
   }
 
@@ -240,6 +253,12 @@ export class ChatSimulationComponent {
     this.startConversation();
   }
 
+  /** The conjunto the filter names, or null for every conjunto (or a slug no longer in the catalog). */
+  private selectedTenant(): TenantDto | null {
+    const slug = this.tenantFilter.value;
+    return slug ? (this.tenants().find((t) => t.slug === slug) ?? null) : null;
+  }
+
   /** (Re)loads the gate's suggestions for the current audience, dropping any load in flight. */
   loadSuggestions(): void {
     this.suggestionsSub?.unsubscribe();
@@ -247,7 +266,7 @@ export class ChatSimulationComponent {
     this.suggestionsFailed.set(false);
     this.suggestionsLoading.set(true);
     this.suggestionsSub = this.chatService
-      .suggestions(this.audience())
+      .suggestions(this.audience(), this.selectedTenant())
       .pipe(finalize(() => this.suggestionsLoading.set(false)))
       .subscribe({
         next: (items) => this.suggestions.set(items),
@@ -397,6 +416,18 @@ export class ChatSimulationComponent {
     this.dispatch(phone, choice.label, [], choice.id);
   }
 
+  /**
+   * Sends a choice WhatsApp would print as text, the way a resident would answer it: the label as
+   * typed text, with no choice id. Pending attachments stay in the composer for the next turn.
+   */
+  typeChoice(choice: ChatChoiceResponse): void {
+    const phone = this.phone();
+    if (!phone || this.sending() || this.resetting()) {
+      return;
+    }
+    this.dispatch(phone, choice.label, []);
+  }
+
   /** Paints the optimistic bubble, uploads the turn's files and sends it. */
   private dispatch(
     phone: string,
@@ -528,6 +559,17 @@ export class ChatSimulationComponent {
     } else {
       this.startPolling();
     }
+  }
+
+  /**
+   * Pictures Domi sent whose link no longer loads. Both the card picture and the visit QR pass
+   * are short-lived SAS links (the pass lives 15 min), so reopening an older thread finds them
+   * expired; the bubble says so instead of painting a broken image.
+   */
+  readonly expiredImages = signal<ReadonlySet<string>>(new Set());
+
+  markImageExpired(url: string): void {
+    this.expiredImages.update((set) => new Set(set).add(url));
   }
 
   /** Id of the message whose text was just copied; drives the transient "copied" feedback. */

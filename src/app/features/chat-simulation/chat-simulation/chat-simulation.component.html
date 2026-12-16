@@ -97,7 +97,20 @@
               Residentes con conversaciones recientes
             }
           </h3>
-          <div class="card-actions">
+          <div class="card-actions d-flex align-items-center gap-2">
+            @if (tenants().length) {
+              <select
+                class="form-select form-select-sm"
+                style="width: 12rem"
+                aria-label="Filtrar por conjunto"
+                [formControl]="tenantFilter"
+              >
+                <option value="">Todos los conjuntos</option>
+                @for (t of tenants(); track t.id) {
+                  <option [value]="t.slug">{{ t.name }}</option>
+                }
+              </select>
+            }
             <button
               type="button"
               class="btn btn-sm btn-ghost-secondary"
@@ -122,9 +135,9 @@
         } @else if (suggestions().length === 0) {
           <div class="card-body text-secondary small">
             @if (audience() === 'Guard') {
-              No hay usuarios activos con rol de vigilante.
+              No hay usuarios activos con rol de vigilante{{ tenantFilter.value ? ' en este conjunto' : '' }}.
             } @else {
-              Aún no hay conversaciones de residentes.
+              Aún no hay conversaciones de residentes{{ tenantFilter.value ? ' en este conjunto' : '' }}.
             }
           </div>
         } @else {
@@ -307,10 +320,26 @@
                               }
                             </div>
                           }
-                          @if (part.imageUrl) {
-                            <div class="chat-attachments">
-                              <img [src]="part.imageUrl" alt="Imagen de la tarjeta" class="chat-attachment-image" />
-                            </div>
+                          @if (part.imageUrl; as imageUrl) {
+                            <!-- A card picture, or a text-less bubble that is a picture of its own (the visit QR pass). -->
+                            @if (expiredImages().has(imageUrl)) {
+                              <div
+                                class="chat-text chat-attachment-lost"
+                                title="Domi envió una imagen con un enlace temporal que ya venció."
+                              >
+                                <tabler-icon name="photo-off" />
+                                Imagen no disponible (enlace vencido)
+                              </div>
+                            } @else {
+                              <div class="chat-attachments">
+                                <img
+                                  [src]="imageUrl"
+                                  [alt]="part.text ? 'Imagen de la tarjeta' : 'Imagen enviada por Domi'"
+                                  class="chat-attachment-image"
+                                  (error)="markImageExpired(imageUrl)"
+                                />
+                              </div>
+                            }
                           }
                           @if (part.text) {
                             <div class="chat-text">{{ part.text }}</div>
@@ -376,6 +405,7 @@
                             [interactive]="part.interactive"
                             [disabled]="sending() || resetting()"
                             (tapped)="tapChoice($event)"
+                            (typed)="typeChoice($event)"
                           />
                         }
                       }

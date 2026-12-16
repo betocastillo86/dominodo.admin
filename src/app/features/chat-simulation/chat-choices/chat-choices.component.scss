@@ -47,7 +47,7 @@
   opacity: 0.6;
 }
 
-/* Choices WhatsApp would print as text: shown for the operator, deliberately not buttons. */
+/* Choices WhatsApp would print as text: dashed to set them apart; a click types the label. */
 .chat-choices-plain {
   align-items: center;
 }
@@ -59,7 +59,6 @@
   background: none;
   color: var(--tblr-secondary, #667382);
   font-weight: 400;
-  cursor: default;
 }
 
 .chat-choices-note {
