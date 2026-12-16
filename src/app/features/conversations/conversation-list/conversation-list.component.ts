@@ -1,12 +1,18 @@
 import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
 import { FormControl, ReactiveFormsModule } from '@angular/forms';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { debounceTime, distinctUntilChanged } from 'rxjs';
+import { debounceTime, distinctUntilChanged, Observable } from 'rxjs';
 import { PageHeaderComponent } from '../../../shared/ui/page-header/page-header.component';
 import { DataTableComponent, TableColumn } from '../../../shared/ui/data-table/data-table.component';
 import { TenantDto } from '../../tenants/data-access/tenant.models';
 import { ConversationsService } from '../data-access/conversations.service';
-import { ConversationSummaryDto } from '../data-access/conversation.models';
+import {
+  CONVERSATION_AUDIENCE_BADGE,
+  CONVERSATION_AUDIENCE_LABELS,
+  ConversationAudienceFilter,
+  ConversationSummaryDto,
+  senderPhone,
+} from '../data-access/conversation.models';
 
 /** Cross-tenant listing of the conversations Domi persisted, newest first. */
 @Component({
@@ -31,6 +37,13 @@ export class ConversationListComponent {
   readonly tenantControl = new FormControl('', { nonNullable: true });
   readonly fromControl = new FormControl('', { nonNullable: true });
   readonly toControl = new FormControl('', { nonNullable: true });
+  /**
+   * Residents by default, like the API: portería threads (Domi ADR-0023 §12) are opt-in so the
+   * list keeps reading as the residents' conversations unless the operator asks for the guards.
+   */
+  readonly audienceControl = new FormControl<ConversationAudienceFilter>('Resident', {
+    nonNullable: true,
+  });
 
   readonly tenants = signal<TenantDto[]>([]);
 
@@ -41,7 +54,12 @@ export class ConversationListComponent {
   });
 
   readonly columns = computed((): readonly TableColumn<ConversationSummaryDto>[] => [
-    { header: 'Teléfono', value: (c) => c.senderId, class: 'text-nowrap' },
+    { header: 'Teléfono', value: (c) => senderPhone(c.senderId), class: 'text-nowrap' },
+    {
+      header: 'Canal',
+      value: (c) => CONVERSATION_AUDIENCE_LABELS[c.audience ?? 'Resident'],
+      badgeClass: (c) => CONVERSATION_AUDIENCE_BADGE[c.audience ?? 'Resident'],
+    },
     {
       header: 'Conjunto',
       value: (c) => this.tenantNames().get(c.tenantSlug) ?? c.tenantSlug,
@@ -82,8 +100,13 @@ export class ConversationListComponent {
       .pipe(debounceTime(300), distinctUntilChanged(), takeUntilDestroyed())
       .subscribe(() => this.reload(1));
 
-    for (const control of [this.tenantControl, this.fromControl, this.toControl]) {
-      control.valueChanges
+    for (const control of [
+      this.tenantControl,
+      this.fromControl,
+      this.toControl,
+      this.audienceControl,
+    ]) {
+      (control.valueChanges as Observable<string>)
         .pipe(distinctUntilChanged(), takeUntilDestroyed())
         .subscribe(() => this.reload(1));
     }
@@ -104,6 +127,7 @@ export class ConversationListComponent {
       // The date inputs are day-precision; widen them to cover the whole day.
       from: from ? `${from}T00:00:00` : undefined,
       to: to ? `${to}T23:59:59` : undefined,
+      audience: this.audienceControl.value,
     });
   }
 

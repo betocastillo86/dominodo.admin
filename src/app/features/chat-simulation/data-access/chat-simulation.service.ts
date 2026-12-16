@@ -1,9 +1,13 @@
 import { HttpClient, HttpErrorResponse, HttpParams } from '@angular/common/http';
 import { inject, Injectable } from '@angular/core';
-import { Observable, catchError, forkJoin, map, of, throwError } from 'rxjs';
+import { Observable, catchError, forkJoin, map, of, switchMap, throwError } from 'rxjs';
 import { environment } from '../../../../environments/environment';
 import { ProblemDetails } from '../../../core/http/problem-details';
 import { silentErrors } from '../../../core/http/silent-errors';
+import { PagedResult } from '../../../core/models/paged-result';
+import { ConversationSummaryDto } from '../../conversations/data-access/conversation.models';
+import { GUARD_ROLE_ID, MembershipDto } from '../../memberships/data-access/membership.models';
+import { TenantDto } from '../../tenants/data-access/tenant.models';
 import {
   AdminChatMediaRef,
   AdminChatMediaResponse,
@@ -12,6 +16,8 @@ import {
   CHAT_INVALID_PHONE,
   CHAT_MEDIA_REJECTED,
   CHAT_NO_CONVERSATION,
+  ChatAudience,
+  ChatPhoneSuggestion,
   ChatResetFailure,
   ChatTranscriptResponse,
 } from './chat-simulation.models';
@@ -49,10 +55,12 @@ export class ChatSimulationService {
    * media answers with an EMPTY reply (Domi ADR-0012 §16): the acknowledgement arrives later,
    * through the transcript poll, so the caller must not render this as a bubble.
    *
-   * A button tap passes the button's label as `text` and its id as `choiceId`.
+   * A button tap passes the button's label as `text` and its id as `choiceId`. `audience` picks
+   * the resident agent or the portería menu (Domi ADR-0023 §12).
    */
   send(
     phone: string,
+    audience: ChatAudience,
     text: string | null,
     media?: AdminChatMediaRef[],
     choiceId?: string,
@@ -60,6 +68,7 @@ export class ChatSimulationService {
     const body: AdminSimulateChatRequest = {
       phone,
       text,
+      audience,
       ...(media?.length ? { media } : {}),
       ...(choiceId ? { choiceId } : {}),
     };
@@ -109,10 +118,13 @@ export class ChatSimulationService {
    * Resets Domi's conversation for a phone number: 204 when there was something to
    * clear, 404 `Chat.NoConversation` when the number never wrote, 400 on a malformed
    * phone, 502 when Domi is down. The transcript is NOT deleted — the reset stamps a
-   * cut on it and the pull starts after that cut.
+   * cut on it and the pull starts after that cut. A `Guard` reset only touches the portería
+   * thread: it goes back to the root menu and keeps the post's link; the resident one is untouched.
    */
-  reset(phone: string): Observable<void> {
+  reset(phone: string, audience: ChatAudience): Observable<void> {
+    const params = new HttpParams().set('audience', audience);
     return this.http.delete<void>(`${this.base}/${encodeURIComponent(phone)}`, {
+      params,
       context: silentErrors(),
     });
   }
@@ -120,20 +132,141 @@ export class ChatSimulationService {
   /**
    * Returns the transcript delta starting after `afterTurn`. Pass 0 to rehydrate the
    * thread. By default the view starts after the last reset; `includeBeforeReset`
-   * ignores that cut and returns the whole audit trail.
+   * ignores that cut and returns the whole audit trail. `audience` picks which of the phone's
+   * threads is read: the resident one or the portería one.
    */
   getMessages(
     phone: string,
+    audience: ChatAudience,
     afterTurn: number,
     includeBeforeReset = false,
   ): Observable<ChatTranscriptResponse> {
     const params = new HttpParams()
       .set('afterTurn', afterTurn)
-      .set('includeBeforeReset', includeBeforeReset);
+      .set('includeBeforeReset', includeBeforeReset)
+      .set('audience', audience);
     return this.http.get<ChatTranscriptResponse>(
       `${this.base}/${encodeURIComponent(phone)}/messages`,
       { params, context: silentErrors() },
     );
+  }
+
+  /**
+   * Phones the gate offers for `audience`, most recent first. Residents are the senders of Domi's
+   * latest resident conversations; guard posts are the active Vigilante memberships across every
+   * conjunto. Both are a convenience: a failure is the caller's to swallow, the gate still works
+   * by typing.
+   */
+  suggestions(audience: ChatAudience, take = 8): Observable<ChatPhoneSuggestion[]> {
+    return forkJoin([
+      audience === 'Guard' ? this.guardSuggestions() : this.residentSuggestions(take),
+      this.tenantNames(),
+    ]).pipe(
+      map(([items, names]) =>
+        items.slice(0, take).map((item) => ({
+          ...item,
+          tenants: item.tenants.map((slugOrId) => names.get(slugOrId) ?? slugOrId),
+        })),
+      ),
+    );
+  }
+
+  /**
+   * Latest resident conversations, one row per phone. The listing is newest first, so the first
+   * time a phone shows up is its latest conversation; a few extra rows cover duplicates.
+   */
+  private residentSuggestions(take: number): Observable<ChatPhoneSuggestion[]> {
+    const params = new HttpParams()
+      .set('page', 1)
+      .set('pageSize', take * 3)
+      .set('audience', 'Resident');
+    return this.http
+      .get<PagedResult<ConversationSummaryDto>>(`${this.base}/conversations`, {
+        params,
+        context: silentErrors(),
+      })
+      .pipe(
+        map((page) => {
+          const byPhone = new Map<string, ChatPhoneSuggestion>();
+          for (const c of page.items) {
+            const at = c.lastTurnAtUtc ?? c.updatedAtUtc ?? c.createdAtUtc;
+            const known = byPhone.get(c.senderId);
+            if (!known) {
+              byPhone.set(c.senderId, { phone: c.senderId, name: null, tenants: [c.tenantSlug], at });
+            } else if (!known.tenants.includes(c.tenantSlug)) {
+              known.tenants.push(c.tenantSlug);
+            }
+          }
+          return [...byPhone.values()];
+        }),
+      );
+  }
+
+  /**
+   * Active guard posts, newest membership first, one row per user. The API orders memberships
+   * oldest-first and caps a page at 100, so when there are more the last page is read instead —
+   * that is where the newest ones are; the sort below puts them in order.
+   */
+  private guardSuggestions(): Observable<ChatPhoneSuggestion[]> {
+    const pageSize = 100;
+    const page = (n: number) =>
+      this.http.get<PagedResult<MembershipDto>>(`${environment.apiBaseUrl}/memberships`, {
+        params: new HttpParams()
+          .set('page', n)
+          .set('pageSize', pageSize)
+          .set('roleId', GUARD_ROLE_ID)
+          .set('status', 'Active'),
+        context: silentErrors(),
+      });
+
+    return page(1).pipe(
+      switchMap((first) => (first.totalPages > 1 ? page(first.totalPages) : of(first))),
+      map((result) => {
+        const stamp = (m: MembershipDto) => m.joinedAtUtc ?? m.invitedAtUtc;
+        const sorted = [...result.items].sort((a, b) =>
+          (stamp(b) ?? '').localeCompare(stamp(a) ?? ''),
+        );
+        const byUser = new Map<string, ChatPhoneSuggestion>();
+        for (const m of sorted) {
+          const known = byUser.get(m.userId);
+          if (!known) {
+            byUser.set(m.userId, {
+              phone: m.phone,
+              name: m.userName.trim() || null,
+              tenants: [m.tenantId],
+              at: stamp(m),
+            });
+          } else if (!known.tenants.includes(m.tenantId)) {
+            known.tenants.push(m.tenantId);
+          }
+        }
+        return [...byUser.values()];
+      }),
+    );
+  }
+
+  /**
+   * Tenant names keyed by both slug and id: conversations carry the slug, memberships the id. A
+   * failed catalog is not fatal — the suggestion just shows the raw key.
+   */
+  private tenantNames(): Observable<Map<string, string>> {
+    const params = new HttpParams().set('page', 1).set('pageSize', 100);
+    return this.http
+      .get<PagedResult<TenantDto>>(`${environment.apiBaseUrl}/tenants`, {
+        params,
+        context: silentErrors(),
+      })
+      .pipe(
+        map((page) => {
+          const names = new Map<string, string>();
+          for (const t of page.items) {
+            names.set(t.slug, t.name);
+            names.set(t.id, t.name);
+          }
+          return names;
+        }),
+        catchError(() => of(new Map<string, string>())),
+      );
   }
 
   /**

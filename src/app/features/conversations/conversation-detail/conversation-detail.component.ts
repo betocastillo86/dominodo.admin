@@ -15,11 +15,14 @@ import { ConversationsService } from '../data-access/conversations.service';
 import {
   CHAT_ROLE_BADGE,
   CHAT_ROLE_LABELS,
+  CONVERSATION_AUDIENCE_BADGE,
+  CONVERSATION_AUDIENCE_LABELS,
   ConversationDetailDto,
   ConversationEpisodeDto,
   ConversationMessageDto,
   DecisionRecordDto,
   ModelCallDto,
+  senderPhone,
 } from '../data-access/conversation.models';
 import { ModelCallModalComponent } from '../model-call-modal/model-call-modal.component';
 
@@ -44,6 +47,12 @@ export class ConversationDetailComponent {
   private readonly pageSize = 50;
 
   readonly detail = signal<ConversationDetailDto | null>(null);
+
+  /** Resident or portería thread (Domi ADR-0023 §12); an older API only recorded residents. */
+  readonly audience = computed(() => this.detail()?.conversation.audience ?? 'Resident');
+  readonly audienceLabels = CONVERSATION_AUDIENCE_LABELS;
+  readonly audienceBadges = CONVERSATION_AUDIENCE_BADGE;
+  readonly senderPhone = senderPhone;
   readonly loadingDetail = signal(true);
   readonly detailError = signal<string | null>(null);
 

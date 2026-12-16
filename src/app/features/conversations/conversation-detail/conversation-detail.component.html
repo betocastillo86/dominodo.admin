@@ -11,8 +11,9 @@
     @if (detail(); as d) {
       <div class="card mb-3">
         <div class="card-header">
-          <h3 class="card-title">{{ d.conversation.senderId }}</h3>
-          <div class="card-actions">
+          <h3 class="card-title">{{ senderPhone(d.conversation.senderId) }}</h3>
+          <div class="card-actions d-flex gap-2">
+            <span [class]="audienceBadges[audience()]">{{ audienceLabels[audience()] }}</span>
             @if (d.conversation.hasLiveSession) {
               <span class="badge bg-green-lt">Sesión activa</span>
             } @else {
@@ -24,7 +25,7 @@
           <div class="datagrid">
             <div class="datagrid-item">
               <div class="datagrid-title">Teléfono</div>
-              <div class="datagrid-content">{{ d.conversation.senderId }}</div>
+              <div class="datagrid-content">{{ senderPhone(d.conversation.senderId) }}</div>
             </div>
             <div class="datagrid-item">
               <div class="datagrid-title">Conjunto</div>

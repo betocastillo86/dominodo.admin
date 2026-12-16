@@ -21,6 +21,12 @@ export interface MembershipDto {
  */
 export const RESIDENT_ROLE_ID = 5;
 
+/**
+ * Id of the system `Vigilante` role (API `SystemRoleIds.Vigilante`). A guard post — the portería's
+ * own phone — is a regular user holding this role (API ADR-0040).
+ */
+export const GUARD_ROLE_ID = 4;
+
 export interface InviteMemberRequest {
   phone: string;
   roleId: number;

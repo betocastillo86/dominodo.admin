@@ -16,6 +16,35 @@ export const CHAT_ROLE_BADGE: Record<DomiChatRole, string> = {
 };
 
 /**
+ * Which of Domi's engines a conversation belongs to (Domi ADR-0023 §12): a resident thread or a
+ * portería one. `Unknown` only reads back an audience a newer Domi adds before the API learns it.
+ */
+export type ConversationAudience = 'Unknown' | 'Resident' | 'Guard';
+
+/** Listing filter. The API reads an absent value as `Resident`, never `All`. */
+export type ConversationAudienceFilter = 'Resident' | 'Guard' | 'All';
+
+export const CONVERSATION_AUDIENCE_LABELS: Record<ConversationAudience, string> = {
+  Unknown: 'Desconocido',
+  Resident: 'Residente',
+  Guard: 'Portería',
+};
+
+export const CONVERSATION_AUDIENCE_BADGE: Record<ConversationAudience, string> = {
+  Unknown: 'badge bg-secondary-lt',
+  Resident: 'badge bg-blue-lt',
+  Guard: 'badge bg-orange-lt',
+};
+
+/** Domi keys a portería thread as `guard:<E.164>`; the prefix is storage, not part of the phone. */
+const GUARD_SENDER_PREFIX = /^guard:/i;
+
+/** The phone behind a conversation's `senderId`, without the portería key prefix. */
+export function senderPhone(senderId: string): string {
+  return senderId.replace(GUARD_SENDER_PREFIX, '');
+}
+
+/**
  * Conversation as returned by `GET /chat-simulation/conversations` (camelCase, do not rename).
  * `resetAfterTurn` is the highest turn archived by an operator reset (`0` = never reset):
  * the default transcript/decision view starts AFTER that cut. A conversation is also cut
@@ -36,6 +65,8 @@ export interface ConversationSummaryDto {
   lastTurnAtUtc: string | null;
   userId: string | null;
   hasLiveSession: boolean;
+  /** Absent on an API that predates portería threads, which only ever recorded residents. */
+  audience?: ConversationAudience;
 }
 
 /**
@@ -151,4 +182,6 @@ export interface ConversationFilters {
   from?: string;
   /** ISO date-time, inclusive upper bound of `createdAtUtc`. */
   to?: string;
+  /** Resident, portería or both; omitted means `Resident` on the API side. */
+  audience?: ConversationAudienceFilter;
 }

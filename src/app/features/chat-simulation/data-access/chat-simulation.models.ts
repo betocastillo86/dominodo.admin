@@ -8,6 +8,35 @@ export interface AdminSimulateChatRequest {
    * ADR-0016 §12). Not checked against the conversation: a stale id is read by Domi as typed text.
    */
   choiceId?: string;
+  /** Engine the turn runs on; the API reads an absent value as `Resident` (Domi ADR-0023 §12). */
+  audience?: ChatAudience;
+}
+
+/**
+ * Which of Domi's engines a simulated turn addresses (Domi ADR-0023 §12), standing in for the
+ * WhatsApp number the message would have been sent to: the resident agent, or the portería menu
+ * the phone's guard-post membership drives. The same phone keeps one thread per audience, so the
+ * pull and the reset must name it too. Spelled as the API's enum (`DomiChatAudience`).
+ */
+export type ChatAudience = 'Resident' | 'Guard';
+
+export const CHAT_AUDIENCE_LABELS: Record<ChatAudience, string> = {
+  Resident: 'Residente',
+  Guard: 'Portería',
+};
+
+/**
+ * A phone the gate offers so the operator does not have to type it: a resident who already talked
+ * to Domi, or a guard post (a user with the Vigilante role). Client-only view model.
+ */
+export interface ChatPhoneSuggestion {
+  phone: string;
+  /** The user's name; residents come from Domi's transcript, which does not carry one. */
+  name: string | null;
+  /** Conjunto names (or slugs when the catalog did not load); a guard post may serve several. */
+  tenants: string[];
+  /** Last turn for a resident, membership date for a guard post. ISO; may be null. */
+  at: string | null;
 }
 
 /**

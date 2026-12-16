@@ -30,15 +30,18 @@ import {
   ChatSimulationService,
 } from '../data-access/chat-simulation.service';
 import {
+  CHAT_AUDIENCE_LABELS,
   CHAT_MEDIA_MAX_BYTES,
   CHAT_MEDIA_MAX_FILES,
   CHAT_MEDIA_TYPES,
   ChatAttachmentPreview,
+  ChatAudience,
   ChatBubble,
   ChatBubblePart,
   ChatBubbleResponse,
   ChatChoiceResponse,
   ChatDirection,
+  ChatPhoneSuggestion,
   ChatMessageMediaResponse,
   ChatMessageRole,
   ChatThreadItem,
@@ -96,6 +99,11 @@ function e164Validator(control: AbstractControl): ValidationErrors | null {
  * by itself when a request is created, and stamps the cut on the very turn that carries
  * the goodbye. The default pull starts after the cut, so that last turn would never
  * arrive — `pullAcrossCut()` is what goes and gets it. See `archiveFloor`.
+ *
+ * Audience (Domi ADR-0023 §12): one phone holds two independent threads on Domi — the resident
+ * agent and the portería menu, the one a guard post's membership drives. The operator picks which
+ * one to talk to; every send, pull and reset names it, and switching rehydrates the other thread
+ * from scratch. Nothing is shared between them: not the cursor, not the cut, not the reset.
  */
 @Component({
   selector: 'app-chat-simulation',
@@ -119,6 +127,20 @@ export class ChatSimulationComponent {
 
   /** Active phone number; null shows the phone gate. */
   readonly phone = signal<string | null>(null);
+
+  /** Which of the phone's threads is on screen: the resident agent or the portería menu. */
+  readonly audience = signal<ChatAudience>('Resident');
+  readonly audiences: readonly ChatAudience[] = ['Resident', 'Guard'];
+  readonly audienceLabels = CHAT_AUDIENCE_LABELS;
+
+  /**
+   * Phones the gate offers for the selected audience: the latest residents who wrote to Domi, or
+   * the latest guard posts. A failure only hides the list — typing the number still works.
+   */
+  readonly suggestions = signal<ChatPhoneSuggestion[]>([]);
+  readonly suggestionsLoading = signal(false);
+  readonly suggestionsFailed = signal(false);
+  private suggestionsSub?: Subscription;
   readonly messages = signal<ChatBubble[]>([]);
   readonly sending = signal(false);
 
@@ -207,6 +229,32 @@ export class ChatSimulationComponent {
   /** A read across the cut is in flight; it is never chained onto itself. */
   private crossingCut = false;
 
+  constructor() {
+    this.loadSuggestions();
+    this.destroyRef.onDestroy(() => this.suggestionsSub?.unsubscribe());
+  }
+
+  /** Opens the conversation for a suggested phone, as if it had been typed. */
+  pickSuggestion(suggestion: ChatPhoneSuggestion): void {
+    this.phoneControl.setValue(suggestion.phone);
+    this.startConversation();
+  }
+
+  /** (Re)loads the gate's suggestions for the current audience, dropping any load in flight. */
+  loadSuggestions(): void {
+    this.suggestionsSub?.unsubscribe();
+    this.suggestions.set([]);
+    this.suggestionsFailed.set(false);
+    this.suggestionsLoading.set(true);
+    this.suggestionsSub = this.chatService
+      .suggestions(this.audience())
+      .pipe(finalize(() => this.suggestionsLoading.set(false)))
+      .subscribe({
+        next: (items) => this.suggestions.set(items),
+        error: () => this.suggestionsFailed.set(true),
+      });
+  }
+
   /** Enters the conversation for the typed phone and starts live polling (rehydrates from afterTurn=0). */
   startConversation(): void {
     if (this.phoneControl.invalid) {
@@ -214,6 +262,29 @@ export class ChatSimulationComponent {
       return;
     }
     this.phone.set(canonicalPhone(this.phoneControl.value));
+    this.enterThread();
+  }
+
+  /**
+   * Picks the engine the next turns go to. On the gate it only preselects; inside a conversation
+   * it swaps the thread on screen for the same phone's other one, pulled from scratch — the two
+   * threads share no cursor, no cut and no session on Domi's side.
+   */
+  setAudience(audience: ChatAudience): void {
+    if (audience === this.audience() || this.sending() || this.resetting()) {
+      return;
+    }
+    this.audience.set(audience);
+    if (this.phone()) {
+      this.stopPolling();
+      this.enterThread();
+    } else {
+      this.loadSuggestions();
+    }
+  }
+
+  /** Starts the current phone + audience thread from an empty screen (rehydrates from afterTurn=0). */
+  private enterThread(): void {
     this.includeBeforeReset.set(false);
     this.resetAfterTurn.set(0);
     this.archiveFloor = null;
@@ -333,6 +404,7 @@ export class ChatSimulationComponent {
     pending: PendingAttachment[],
     choiceId?: string,
   ): void {
+    const audience = this.audience();
     const outgoing: ChatBubble = {
       id: crypto.randomUUID(),
       direction: 'outgoing',
@@ -351,7 +423,9 @@ export class ChatSimulationComponent {
     this.chatService
       .uploadAll(pending.map((item) => item.file))
       .pipe(
-        switchMap((media) => this.chatService.send(phone, text || null, media, choiceId)),
+        switchMap((media) =>
+          this.chatService.send(phone, audience, text || null, media, choiceId),
+        ),
         finalize(() => this.sending.set(false)),
       )
       .subscribe({
@@ -387,13 +461,16 @@ export class ChatSimulationComponent {
     this.resetting.set(true);
     this.stopPolling();
     this.chatService
-      .reset(phone)
+      .reset(phone, this.audience())
       .pipe(finalize(() => this.resetting.set(false)))
       .subscribe({
         next: () => {
           this.afterReset();
+          // The portería reset keeps the post's link and only rewinds the menu (Domi ADR-0023 §12).
           this.notifications.success(
-            'Conversación reiniciada. El historial anterior queda archivado.',
+            this.audience() === 'Guard'
+              ? 'La portería volvió al menú principal. El historial anterior queda archivado.'
+              : 'Conversación reiniciada. El historial anterior queda archivado.',
           );
         },
         error: (err: unknown) => {
@@ -431,6 +508,8 @@ export class ChatSimulationComponent {
     this.archiveFloor = null;
     this.phoneControl.reset('');
     this.messageControl.reset('');
+    // The gate is back: refresh, since the number just used is now among the latest.
+    this.loadSuggestions();
   }
 
   /** Switches between the post-reset view and the full audit trail, then rehydrates. */
@@ -517,17 +596,20 @@ export class ChatSimulationComponent {
     this.stopPolling();
     const phone = this.phone();
     if (!phone) return;
+    const audience = this.audience();
 
     this.pollSub = interval(POLL_INTERVAL_MS)
       .pipe(
         startWith(0),
         switchMap(() =>
-          this.chatService.getMessages(phone, this.cursor(), this.includeBeforeReset()).pipe(
-            catchError((err: unknown) => {
-              this.pollError.set(this.chatService.toError(err));
-              return EMPTY;
-            }),
-          ),
+          this.chatService
+            .getMessages(phone, audience, this.cursor(), this.includeBeforeReset())
+            .pipe(
+              catchError((err: unknown) => {
+                this.pollError.set(this.chatService.toError(err));
+                return EMPTY;
+              }),
+            ),
         ),
         takeUntilDestroyed(this.destroyRef),
       )
@@ -544,10 +626,24 @@ export class ChatSimulationComponent {
   private pullOnce(): void {
     const phone = this.phone();
     if (!phone) return;
-    this.chatService.getMessages(phone, this.cursor(), this.includeBeforeReset()).subscribe({
-      next: (resp) => this.mergeTranscript(resp),
-      error: (err: unknown) => this.pollError.set(this.chatService.toError(err)),
-    });
+    const audience = this.audience();
+    this.chatService
+      .getMessages(phone, audience, this.cursor(), this.includeBeforeReset())
+      .subscribe({
+        next: (resp) => this.mergeIfCurrent(phone, audience, resp),
+        error: (err: unknown) => this.pollError.set(this.chatService.toError(err)),
+      });
+  }
+
+  /**
+   * Merges a one-off pull only if the screen still shows the thread it was asked for. The poll is
+   * cancelled on every switch, but a single pull is not: a delta of the resident thread landing on
+   * the portería one would mix two conversations and push the cursor past turns never shown.
+   */
+  private mergeIfCurrent(phone: string, audience: ChatAudience, resp: ChatTranscriptResponse): void {
+    if (phone === this.phone() && audience === this.audience()) {
+      this.mergeTranscript(resp);
+    }
   }
 
   /**
@@ -653,12 +749,13 @@ export class ChatSimulationComponent {
   private pullAcrossCut(afterTurn: number): void {
     const phone = this.phone();
     if (!phone) return;
+    const audience = this.audience();
     this.crossingCut = true;
     this.chatService
-      .getMessages(phone, afterTurn, true)
+      .getMessages(phone, audience, afterTurn, true)
       .pipe(finalize(() => (this.crossingCut = false)))
       .subscribe({
-        next: (resp) => this.mergeTranscript(resp),
+        next: (resp) => this.mergeIfCurrent(phone, audience, resp),
         error: (err: unknown) => this.pollError.set(this.chatService.toError(err)),
       });
   }

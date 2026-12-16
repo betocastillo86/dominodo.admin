@@ -63,7 +63,7 @@ modules follow the same conventions described here.
 > Two contract rules worth knowing up front: a role's `scope` is set on create and **immutable** on edit,
 > and **system roles** (`isSystem`) are treated as read-only in the panel.
 
-- **Chat simulation:** `POST /chat-simulation` (`{phone,text,media?,choiceId?}` → `{reply,bubbles}`) forwards a simulated
+- **Chat simulation:** `POST /chat-simulation` (`{phone,text,media?,choiceId?,audience?}` → `{reply,bubbles}`) forwards a simulated
   message to Domi. `GET /chat-simulation/{phone}/messages?afterTurn=N&includeBeforeReset=false` returns
   `{ conversationId, cursor, resetAfterTurn, messages[] }` — cursor pattern (Domi ADR-0027): `afterTurn=0`
   rehydrates the thread, subsequent calls pass the returned `cursor` for deltas. The panel polls this
@@ -133,9 +133,30 @@ modules follow the same conventions described here.
   HTTP context token (`core/http/silent-errors.ts`) — a polled endpoint would otherwise raise one toast per
   tick, and the reset's 404 is not an incident.
 
+  **Audience (Domi ADR-0023 §12).** One phone holds **two independent threads** on Domi: the resident
+  agent and the **portería** (guard) menu, which acts with the phone's guard-post membership (API ADR-0040).
+  `audience` (`Resident` | `Guard`, the API's enum; absent = `Resident`) rides on the `POST` body and as a
+  query parameter on the pull and the reset, and every one of the three calls must name it — they share
+  no cursor, cut or session. The simulator offers a **Residente / Portería** switch on the phone gate and
+  in the chat header; switching rehydrates the other thread from `afterTurn=0`, and a one-off pull that
+  lands after a switch is dropped rather than merged. A `Guard` reset rewinds the portería to its root
+  menu and keeps the post's link; the resident thread is untouched. The guard thread works only where
+  Domi's test chat is on (stage/local), like the rest of the simulator.
+
+  The phone gate lists **recent phones** for the selected audience, one click to open them:
+  `Resident` → the senders of the latest `GET /chat-simulation/conversations?audience=Resident`, deduped
+  by phone; `Guard` → active Vigilante memberships (`GET /memberships?roleId=4&status=Active`, cross-tenant).
+  The memberships listing is ordered **oldest-first** and capped at 100 rows a page, so when there are more
+  the panel reads the last page and sorts by `joinedAtUtc ?? invitedAtUtc` descending. Tenant names come
+  from `GET /tenants`, keyed by slug (conversations) and id (memberships). A failure only hides the list.
+
 - **Conversations (Domi):** `GET /chat-simulation/conversations` lists what Domi persisted, newest first
   and **cross-tenant** — no `X-Tenant`, the `tenant` filter takes the tenant **slug** (not its id), and
-  `senderId` matches the phone as a fragment. `pageSize` is clamped to 100 upstream and the response
+  `senderId` matches the phone as a fragment. `audience` (`Resident` | `Guard` | `All`) defaults to
+  **`Resident`** upstream — on purpose, so a portería thread is never read as a resident one — and each
+  summary carries its `audience`; the list exposes it as a "Canal" filter and badge. A portería row's
+  `senderId` is Domi's key `guard:<E.164>`: the panel strips the prefix for display (`senderPhone()`),
+  and its `sessionState` is always `null` (the guard session holds a token and never leaves Domi). `pageSize` is clamped to 100 upstream and the response
   reports the effective page. `GET …/conversations/{id}` adds Domi's redacted `sessionState` (opaque to
   the panel, rendered as JSON; `null` once the transcript outlived its session), and
   `GET …/conversations/{id}/messages` / `…/decisions` page the transcript and the agent's decision trail
@@ -209,7 +230,7 @@ src/app/
     ├── request-categories/     # cross-tenant catalog: list, create, edit of PQRS categories
     ├── announcements/          # cross-tenant list (status/category/tenant filters) + create/edit form
     ├── knowledge-resources/    # cross-tenant list (status/category/tenant filters) + create/edit form
-    ├── chat-simulation/        # Domi chat tester (phone gate → bubble chat); polls GET …/messages?afterTurn= for async turns, renders the reset cut, attaches up to 5 images/PDF per turn, renders Domi's bubbles and taps its quick-reply buttons
+    ├── chat-simulation/        # Domi chat tester (phone gate → bubble chat); polls GET …/messages?afterTurn= for async turns, renders the reset cut, attaches up to 5 images/PDF per turn, renders Domi's bubbles and taps its quick-reply buttons, talks to the resident agent or the portería (audience switch)
     ├── conversations/          # Domi's persisted conversations: cross-tenant list (phone/tenant/date filters) + detail with transcript & decision tabs
     └── chat-feedback/          # residents' verdicts on the questions Domi deflected: read-only list (tenant/date/answered/helpful filters, date sort) + summary cards
 ```

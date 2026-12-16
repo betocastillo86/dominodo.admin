@@ -83,6 +83,7 @@ export class ConversationsService {
     if (filters.tenant) params = params.set('tenant', filters.tenant);
     if (filters.from) params = params.set('from', filters.from);
     if (filters.to) params = params.set('to', filters.to);
+    if (filters.audience) params = params.set('audience', filters.audience);
 
     this.http.get<PagedResult<ConversationSummaryDto>>(this.base, { params }).subscribe({
       next: (result) => {
